@@ -39,6 +39,7 @@
 - `argus doctor` finds broken Python, Java, Docker and tool installations, and `--fix` repairs tools
 - If Apktool, JADX or MobSF fails, other ways are tried within the same time limit, and the report lists each try
 - The installers pick a Python that is new enough, wait for other package managers, retry downloads, and carry on when one package is missing
+- Ubuntu 22.04 ships a Node.js that is too old for RMS, bagbak and Retire.js, so a newer one is installed beside it for them
 - A tool that does not support the system's Python is installed with another one if there is one
 
 ## 0.1.0 (2026-12-26)

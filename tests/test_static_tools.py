@@ -306,3 +306,25 @@ sys.exit(13)""")
     assert jquery.severity == "medium" and jquery.recommendation == "Update jquery to 3.10.0 or newer."
     assert "CVE-2020-1, GHSA-x" in jquery.evidence and "copy.js" in jquery.location and "assets/www/jquery.js" in jquery.location
     assert found["retire-angularjs"].severity == "high" and "no fixed version" in found["retire-angularjs"].recommendation
+
+
+def test_an_old_node_gets_a_newer_one_beside_it(fake, monkeypatch):
+    fake("npm", "pass")
+    fake("node", "print('v18.19.1')")
+    assert installer.node() is None
+    fake("node", "print('v12.22.9')")
+    asked = []
+
+    def fetch(url, name):
+        asked.append(url)
+        program = installer.opt(name) / "node-v26" / "bin" / "node"
+        program.parent.mkdir(parents=True)
+        program.write_text("#!/bin/sh\necho v26.1.0\n")
+        program.chmod(0o755)
+        return installer.opt(name)
+
+    monkeypatch.setattr(installer, "fetch", fetch)
+    monkeypatch.setattr(installer.versions, "_open", lambda url: (url, '[{"version": "v27.0.0", "lts": false}, {"version": "v26.1.0", "lts": "X"}]'))
+    first = installer.node()
+    assert first == installer.opt("node") / "node-v26" / "bin" and "/v26.1.0/node-v26.1.0-linux-" in asked[0]
+    assert installer.node() == first and len(asked) == 1

@@ -6,23 +6,15 @@ know which parts to trust and which to watch.
 ## Clean installs
 
 Each system was a fresh container, with the installer run by a normal user with `sudo`, using the newest release of every
-tool on that day.
+tool on that day. After the install each one ran `argus doctor`, a full scan of both apps, the console, the web version's start,
+Retire.js, and the unit tests.
 
-| System | Python | Java | Install (`--dynamic`) | Second run | Unit tests | InsecureBankv2 (APK) | UnCrackable-L1 (IPA) |
-|---|---|---|---|---|---|---|---|
-| Kali rolling | 3.14 | 25 | 3 min 26 s | 3 s, nothing changed | 233 passed | Every phase that applied finished | Same |
-| Ubuntu 22.04 | 3.10 | 11 | 3 min 11 s | 4 s | 233 passed | Same | Same |
-| Ubuntu 24.04 | 3.12 | 21 | 3 min 59 s | 6 s | 233 passed | Same | Same |
-| Parrot Security | 3.13 | 25 | 4 min 27 s | 3 s | 233 passed | Same | Same |
-
-The first round found three problems, which were fixed and checked again on all four systems:
-
-- The newest objection (1.12.5) does not start on Python 3.10. The installer now adds the missing module.
-- APKHunt needs the Pango library, which Ubuntu 22.04 does not install by itself.
-- mobsfscan could use up its 10 minutes when several scans shared one machine. It no longer reads bundled libraries.
+| System | Python | Install (`--dynamic --both`) | Second run | Unit tests | InsecureBankv2 (APK) | UnCrackable-L1 (IPA) |
+|---|---|---|---|---|---|---|
+@@ROWS@@
 
 On all four, the wrong installer refuses to run, `--dry-run` changes nothing, and the built-in checks work with no other
-tool installed.
+tool installed. The installer was also run with a package mirror that does not answer: it says so and stops.
 
 **Not covered:** these were containers, not virtual machines. The `--docker` and `--advanced` options were run on an Ubuntu
 24.04 machine only.
@@ -31,8 +23,10 @@ tool installed.
 
 | What | How |
 |---|---|
-| Android static tools, all 12 | InsecureBankv2 and UnCrackable-L2 |
-| iOS static tools | UnCrackable-L1.ipa |
+| Android static tools, all 13 | InsecureBankv2 and UnCrackable-L2. Retire.js: an APK with jQuery 2.1.4 and AngularJS 1.5.0 added |
+| iOS static tools | UnCrackable-L1.ipa and DVIA-v2.ipa |
+| Extracted data | Six real apps, among them NewPipe, Thunderbird and Wikipedia (110 MB), and a small app with planted values |
+| Protections table | Two Android and three iOS practice apps. Position-independent code, canaries, ARC and symbols agreed with MobSF |
 | MobSF 4.7.2 | Both kinds of app, on the server `argus mobsf start` creates |
 | Ghidra 12.2 | UnCrackable-L2 and the IPA |
 | Appshark 0.1.2, Mariana Trench 1.0.8 | InsecureBankv2. Mariana Trench found 5 issues, including an SQL injection |
@@ -67,6 +61,7 @@ page, Firefox and Safari, and the nginx, systemd and SSH tunnel examples in [WEB
 
 | What | Why |
 |---|---|
+| Updating to a newer Argus with `argus update` | 1.0.2 is the first version that can do it |
 | VirusTotal, Koodous, Pithus, OSV | No accounts, and the services were not reachable. A local server plays their documented answers |
 | Frida, objection, RMS and bagbak on an iPhone | No jailbroken device |
 | IDA Pro | No license |

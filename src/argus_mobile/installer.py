@@ -207,6 +207,27 @@ def java(*majors: int) -> Path:
     return find(fetch(url, f"jdk{major}"), "java").parent.parent
 
 
+def node(least: int = 18) -> Path | None:
+    """The folder of a Node.js that is new enough, or None when the system's own is. Ubuntu 22.04 still ships Node 12."""
+    def major(program: str) -> int:
+        match = re.match(r"v(\d+)\.", proc.quick([program, "--version"]))
+        return int(match.group(1)) if match else 0
+
+    if (path := proc.which("node", "nodejs")) and proc.which("npm") and major(path) >= least:
+        return None
+    for old in sorted(opt("node").glob("*/bin/node")):
+        if major(str(old)) >= least:
+            return old.parent
+    try:
+        releases = json.loads(versions._open("https://nodejs.org/dist/index.json")[1])
+        tag = next(r["version"] for r in releases if r["lts"])
+    except (urllib.error.URLError, OSError, ValueError, KeyError, StopIteration) as exc:
+        raise InstallError(f"Node.js {least} or newer is needed, and nodejs.org could not be read: {exc}") from exc
+    say(f"    The system's Node.js is too old, so {tag} is installed beside it")
+    folder = fetch(f"https://nodejs.org/dist/{tag}/node-{tag}-linux-{'arm64' if ARM else 'x64'}.tar.gz", "node")
+    return next(folder.glob("*/bin/node")).parent
+
+
 # -- recipes: each returns the version it installed ---------------------------------------------------
 
 
@@ -391,11 +412,14 @@ def appshark() -> str:
 
 
 def _npm(package: str, name: str, command: str) -> str:
-    npm = need("npm", hint="sudo apt install nodejs npm")
+    beside = node()
+    npm = beside / "npm" if beside else need("npm", hint="sudo apt install nodejs npm")
+    path = f'PATH="{beside}:$PATH" ' if beside else ""
     folder = opt(name)
     folder.mkdir(parents=True, exist_ok=True)
-    run(npm, "install", "--silent", "--no-fund", "--no-audit", "--prefix", folder, f"{package}@latest")
-    launch(command, folder / "node_modules" / ".bin" / command)
+    run("env", *([f"PATH={beside}{os.pathsep}{os.environ.get('PATH', '')}"] if beside else []), npm, "install", "--silent", "--no-fund",
+        "--no-audit", "--prefix", folder, f"{package}@latest")
+    wrapper(command, f'{path}exec "{folder / "node_modules" / ".bin" / command}" "$@"')
     return json.loads((folder / "node_modules" / package / "package.json").read_text())["version"]
 
 
