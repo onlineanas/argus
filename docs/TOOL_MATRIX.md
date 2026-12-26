@@ -10,6 +10,7 @@ Argus runs other people's programs. It does not contain them. Each one runs as i
 | Phase | Tool | Platform | License | What it does | Verified |
 |---|---|---|---|---|---|
 | `misconfig` | Misconfiguration check | Android and iOS | MIT | SDK level, debuggable, backup, cleartext traffic, exported components, ATS, file sharing | Unit tests, and real scans on all four systems |
+| `protections` | Protection check | Android and iOS | MIT | Pinning, screenshots, root and jailbreak detection, ProGuard or R8 names, PIE, canaries, ARC, encryption, symbols: present, missing or unknown | Unit tests, and scans of two Android and three iOS practice apps |
 | `secrets` | Secret scanner | Android, iOS, any file | MIT | Keys, tokens, private keys, credentials in URLs and high-entropy strings in every file | Unit tests, and real scans on all four systems |
 | `signing` | Signing check | Android and iOS | MIT | APK signature schemes v1 to v4, debug certificate, provisioning profile dates and entitlements | Unit tests, and real scans on all four systems |
 | `techstack` | Technology detection | Android and iOS | MIT | Framework, SDK levels, CPU architectures, permissions and library versions | Unit tests, and real scans on all four systems |

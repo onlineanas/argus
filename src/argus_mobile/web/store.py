@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import appinfo, archive, identify, report
+from ..checks import protections
 from ..manager import write_atomic
 from ..model import SEVERITIES, PhaseResult, Target
 
@@ -74,6 +75,7 @@ class Scan:
         counts = Counter(f["severity"] for f in findings)
         return {"phases": [{k: v for k, v in p.items() if k not in ("findings", "extracted")} for p in phases], "findings": findings,
                 "summary": {s: counts[s] for s in SEVERITIES}, "progress": progress, "complete": False,
+                "protections": protections.load(done),
                 "extracted": [i.to_dict() for i in items], "categories": identify.listing(items),
                 "facts": {k: v for p in phases for k, v in (p.get("facts") or {}).items()}}
 

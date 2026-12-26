@@ -442,16 +442,25 @@ function lookFirst(scan, results) {
     h("div", null, h("b", null, f.title), (f.impact || f.description) && h("div", { class: "muted small" }, f.impact || f.description))))));
 }
 
+/* What was checked, including what is fine. */
+function protections(results) {
+  const list = results.protections || [], count = list.filter((p) => p.state === "missing").length;
+  const show = { present: ["Present", "ok"], missing: ["Missing", "high"], unknown: ["Unknown", ""] };
+  return list.length ? panel("Protections", h("span", { class: "muted small" }, count ? `${count} missing` : "None missing"), h("div", { class: "scroll" }, h("table", { class: "protect" }, h("tbody", null, list.map((p) =>
+    h("tr", null, h("td", null, h("b", null, p.name), p.detail && h("div", { class: "muted small places" }, p.detail)), h("td", { class: "tight" }, pill(...show[p.state])))))))) : null;
+}
+
 const TABS = {
   overview({ scan, results }) {
     const i = scan.info, ios = i.platform === "ios", s = i.signing || {}, cert = (s.certificates || [])[0];
     const shown = ["Permissions", "Signature schemes", "Minimum SDK", "Target SDK", "Architectures"];  // already on this page
-    const facts = Object.entries(results.facts || {}).filter(([k]) => !shown.includes(k));
+    const facts = Object.entries(results.facts || {}).filter(([k]) => !shown.includes(k)), guard = protections(results);
     return h("div", { class: "stack" },
       scan.same_file.length ? h("p", { class: "notice" }, "This exact file was uploaded before: ", scan.same_file.slice(0, 3).map((o, n) => [n ? ", " : "", h("a", { href: `#/scan/${o.id}` }, when(o.created))]), ".") : null,
       lookFirst(scan, results),
       h("div", { class: "two" }, h("div", { class: "stack" },
         panel("File", null, lines([["Name", scan.filename], ["Size", `${size(i.size_bytes)} (${i.size_bytes.toLocaleString("en")} bytes)`], ["MD5", copyable(i.md5)], ["SHA-1", copyable(i.sha1)], ["SHA-256", copyable(i.sha256)], ["Files inside", i.files?.toLocaleString("en")]])),
+        guard,
         panel("Signature", null, lines([["Schemes", ios ? "" : (s.schemes || []).join(", ") || "Not signed"], ["Profile", s.profile], ["Team", s.team], ["Profile valid", s.valid_from && `${s.valid_from} to ${s.valid_to}`],
           ["Entitlements", (s.entitlements || []).join(", ")],
           ...(cert ? [["Subject", cert.subject], ["Issuer", cert.issuer !== cert.subject ? cert.issuer : "Self-signed"], ["Valid", cert.valid_from && `${cert.valid_from} to ${cert.valid_to}`], ["Key", cert.key && `${cert.key}, ${cert.signature}`], ["Serial", cert.serial && h("span", { class: "mono" }, cert.serial)], ["SHA-1", copyable(cert.sha1)], ["SHA-256", copyable(cert.sha256)], ["Note", cert.error]] : [["Certificate", ios ? "None embedded" : "None found"]])]))),

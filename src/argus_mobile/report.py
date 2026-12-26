@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, appfiles, identify, owasp, report_html, topics
+from .checks import protections
 from .identify import Item
 from .manager import write_atomic
 from .model import SEVERITIES, Finding, PhaseResult, RunConfig, Target
@@ -111,6 +112,7 @@ def build(target: Target | None, config: RunConfig, phases: list[PhaseResult], s
                     "license": getattr((tools or {}).get(p.id), "license", ""),
                     "commercial": getattr((tools or {}).get(p.id), "commercial", False)} for p in phases],
         "findings": findings,
+        "protections": protections.load(phases) if target else [],
         "categories": identify.listing(items),
         "extracted": [i.to_dict() for i in items],
         "files": {k: _relative(v, config.run_dir) for k, v in paths.items()},
@@ -192,6 +194,9 @@ def markdown(data: dict[str, Any]) -> str:
                 ("Signature schemes", ", ".join(signing.get("schemes") or [])), ("Certificate", cert.get("subject")),
                 ("Certificate SHA-256", cert.get("sha256")), *data["facts"].items()]
         out += ["## App details", "", "| | |", "|---|---|", *(f"| {_cell(k)} | {_cell(v)} |" for k, v in rows if v not in (None, "")), ""]
+    if data["protections"]:
+        out += ["## Protections", "", "| Protection | State | Detail |", "|---|---|---|",
+                *(f"| {_cell(p['name'])} | {p['state'].capitalize()} | {_cell(p['detail'])} |" for p in data["protections"]), ""]
     if data["categories"]:
         out += ["## Extracted data", ""]
         for category in data["categories"]:
