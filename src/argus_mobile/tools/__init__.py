@@ -8,6 +8,7 @@ from .base import Tool
 def registry(extra: list[dict] | None = None) -> list[Tool]:
     """Every phase, in the order it runs."""
     from ..checks import BUILTIN
+    from .mobsf import Mobsf
     from .static import STATIC
 
-    return [cls() for cls in (*BUILTIN, *STATIC)]
+    return [cls() for cls in (*BUILTIN, *STATIC, Mobsf)]

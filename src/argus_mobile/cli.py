@@ -10,7 +10,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, archive, devices, installer, proc, report, settings, versions, wizard
+from . import __version__, archive, devices, installer, mobsf_server, proc, report, settings, versions, wizard
 from .manager import PhaseManager
 from .model import SEVERITIES, PhaseResult, RunConfig, Status, Target
 from .tools import registry
@@ -76,6 +76,10 @@ def parser() -> argparse.ArgumentParser:
     i.add_argument("names", nargs="*", metavar="NAME", help="tools or groups: core (default), docker, dynamic, advanced, all")
     i.add_argument("--update", action="store_true", help="also update tools that have a newer release")
     i.add_argument("--dry-run", action="store_true", help="only show what would be done")
+    m = sub.add_parser("mobsf", help="start, stop or check a private MobSF server in Docker")
+    m.add_argument("action", choices=("start", "stop", "status"))
+    m.add_argument("--port", type=positive, default=8000)
+    m.add_argument("--online", action="store_true", help="let MobSF look up the app and its domains on the internet")
     return p
 
 
@@ -305,14 +309,26 @@ def cmd_install(args: argparse.Namespace) -> int:
     return EXIT_ERROR if failed else EXIT_OK
 
 
+def cmd_mobsf(args: argparse.Namespace) -> int:
+    if args.action == "start":
+        mobsf_server.start(args.port, args.online)
+    elif args.action == "stop":
+        mobsf_server.stop()
+    else:
+        return EXIT_OK if mobsf_server.status() else EXIT_ERROR
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     proc.activate_tools_path()
     argv = list(sys.argv[1:] if argv is None else argv)
     args = parser().parse_args(argv or ["scan"])
-    commands = {"scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install}
+    commands = {"scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install,
+                "mobsf": cmd_mobsf}
     try:
         return commands[args.command](args)
-    except (UsageError, settings.ConfigError, archive.InvalidTarget, installer.InstallError) as exc:
+    except (UsageError, settings.ConfigError, archive.InvalidTarget, installer.InstallError,
+            mobsf_server.ServerError) as exc:
         print(f"argus: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except EOFError:
