@@ -73,6 +73,17 @@ def combine(findings: list[Finding], items: list[Item]) -> list[dict[str, Any]]:
     return out
 
 
+# A tool's "this is missing" and the entry of the protections table that can prove it wrong.
+_REFUTED = {"android_root_detection": "root", "android_certificate_pinning": "pinning", "android_ssl_pinning": "pinning",
+            "android_prevent_screenshot": "screenshots", "android_detect_tapjacking": "tapjacking", "android_tapjacking": "tapjacking"}
+
+
+def problems(phases: list[PhaseResult], items: list[Item]) -> list[dict[str, Any]]:
+    """Every problem once, without those that the protections table shows to be untrue."""
+    present = {p["id"] for p in protections.load(phases) if p["state"] == protections.PRESENT}
+    return combine([f for p in phases for f in p.findings if _REFUTED.get(f.id) not in present], items)
+
+
 def extracted(phases: list[PhaseResult]) -> list[Item]:
     return identify.merge([Item(**i) for p in phases for i in p.extracted])
 
@@ -80,7 +91,7 @@ def extracted(phases: list[PhaseResult]) -> list[Item]:
 def build(target: Target | None, config: RunConfig, phases: list[PhaseResult], started: datetime,
           tools: dict[str, Any] | None = None, interrupted: bool = False) -> dict[str, Any]:
     items = extracted(phases)
-    findings = combine([f for p in phases for f in p.findings], items)
+    findings = problems(phases, items)
     counts = Counter(f["severity"] for f in findings)
     labels = Counter(f["owasp"] for f in findings if f["owasp"] and f["severity"] != "info")
     app, files = appfiles.load(config.run_dir) if target else ({}, {})

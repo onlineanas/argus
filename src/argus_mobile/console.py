@@ -577,7 +577,7 @@ class Console(cmd.Cmd):
         """The findings and extracted values of the last run, put together as the report does it."""
         phases = [PhaseResult.from_dict(p) for p in self.state()["phases"]]
         items = report.extracted(phases)
-        return report.combine([f for p in phases for f in p.findings], items), items
+        return report.problems(phases, items), items
 
     def do_loot(self, arg: str) -> None:
         """loot [category] [words]: passwords, keys, tokens, names, addresses and other values taken from the app.

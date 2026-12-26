@@ -28,8 +28,8 @@
 
 ### New checks
 
-- Protections table for Android and iOS: certificate pinning, screenshot blocking, root or jailbreak detection, position-independent code (ASLR), stack canaries, ARC, encryption, symbols, backup and debugging, each present, missing or unknown
-- Whether ProGuard or R8 renamed the app's own code
+- A Protections table for Android and iOS, with present, missing or unknown for each: certificate pinning, screenshots, root or jailbreak detection, overlays, ASLR, stack canaries, ARC, encryption, symbols, backups and debugging
+- Measures how much of the app's own code ProGuard or R8 renamed
 - Retire.js finds JavaScript libraries with known vulnerabilities in hybrid apps, once installed with `argus install retire`. Scanning with it needs no internet access
 - Titles that say what is missing, such as "Screenshots are not blocked"
 

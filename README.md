@@ -115,7 +115,7 @@ scan could not start.
 
 | Group | Phases | Default |
 |---|---|---|
-| Built-in | Misconfiguration check, secret scanner, signing check, technology detection, information extractor | On |
+| Built-in | Misconfiguration check, secret scanner, signing check, technology detection, information extractor, protection check | On |
 | Android static | Apktool, JADX, apksigner, APKiD, radare2, Quark-Engine, mobsfscan, TruffleHog, ohmyg0sh, APKHunt, AndroBugs, StaCoAn, Retire.js | On if installed |
 | iOS static | ipsw (class-dump and entitlements), rcodesign, radare2, TruffleHog, Retire.js | On if installed |
 | MobSF | Static analysis of APKs and IPAs on your own server (`argus mobsf start`) | On with a key |
@@ -123,7 +123,7 @@ scan could not start.
 | Device | Install, Frida, mitmproxy, objection, Drozer, storage check, RMS, bagbak | Off, `--dynamic` |
 | Advanced | Ghidra, Mariana Trench, Appshark, IDA Pro (your license), AppSweep (your account) | Off, `--enable` |
 
-[TOOL_MATRIX.md](docs/TOOL_MATRIX.md) lists all 37 phases with licenses. Two of them, IDA Pro and AppSweep, are
+[TOOL_MATRIX.md](docs/TOOL_MATRIX.md) lists all 39 phases with licenses. Two of them, IDA Pro and AppSweep, are
 **commercial** and never bundled or downloaded. The antivirus services are commercial too. You can add your own command
 line tool in the settings file without writing code.
 

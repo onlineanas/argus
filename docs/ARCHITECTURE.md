@@ -59,7 +59,7 @@ nothing is loaded from other sites. Both packages are in the `web` extra, so the
 2. `redact.scrub` asks `identify` what each secret is, gives equal secrets the same random `ref`, adds the OWASP label, and
    only then shortens the values. Nothing after this step sees a full secret, unless the user asked for `--no-redact`.
 3. The extractor phase runs after the decompilers and adds what only names and surroundings can explain.
-4. `report.combine` puts findings with the same `ref` or the same topic together, and keeps each tool's words in `sources`.
+4. `report.problems` drops what the protections table proves wrong, and `report.combine` puts findings with the same `ref` or the same topic together, and keeps each tool's words in `sources`.
 
 `progress.json` and `state.json` in the results folder are replaced in one step after each change, so other programs, such as
 the web version, can read them during a scan.

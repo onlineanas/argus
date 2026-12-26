@@ -73,8 +73,8 @@ pre.file{max-height:520px;overflow:auto;padding:14px 20px;border-top:1px solid v
 @media(max-width:760px){main{padding:18px 16px 56px}.strip{grid-template-columns:repeat(2,1fr)}.strip label{border-bottom:1px solid var(--line)}
 .owasp{grid-template-columns:minmax(0,1fr)}.owasp button{border-right:0!important;border-bottom:1px solid var(--line)!important}
 .f dl{grid-template-columns:minmax(0,1fr);gap:2px}.f dd{margin-bottom:10px}table.pairs th{width:120px}th,td{padding:8px 14px}summary .by{display:none}}
-@media print{@page{margin:16mm 13mm}body{background:#fff;font-size:10.5pt}nav,.bar,.strip input,summary::after{display:none!important}main{padding:0;max-width:none;gap:22px}
-.panel,details.f,details.g{break-inside:avoid-page;overflow:visible}details.g{break-inside:auto}tr,.look li{break-inside:avoid}h2,h3{break-after:avoid}
+@media print{@page{margin:16mm 13mm}body{background:#fff;font-size:9.5pt}nav,.bar,.strip input,summary::after{display:none!important}main{padding:0;max-width:none;gap:22px}
+.panel,details.f,details.g{overflow:visible}details.f{break-inside:avoid-page}tr,.look li{break-inside:avoid}h2,h3{break-after:avoid}
 pre.file{max-height:none;white-space:pre-wrap}}
 """
 _JS = """

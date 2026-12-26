@@ -8,7 +8,7 @@ import pytest
 from argus_mobile import archive, report, report_html
 from argus_mobile.checks import protections
 from argus_mobile.checks.protections import MISSING, PRESENT, UNKNOWN, Protections, dex_classes, mach_o, r8_marker, renamed
-from argus_mobile.model import RunConfig
+from argus_mobile.model import Finding, PhaseResult, RunConfig
 
 
 def dex(classes, extra=()):
@@ -159,3 +159,11 @@ def test_the_table_is_in_every_report(tmp_path):
     assert "| Random memory layout (PIE, ASLR) | Present |" in report.markdown(data)
     page = report_html.render(data)
     assert "id=protections" in page and "Random memory layout (PIE, ASLR)" in page
+
+
+def test_a_tool_that_missed_a_protection_is_corrected(tmp_path):
+    table = tmp_path / "p.json"
+    table.write_text('[{"id": "root", "name": "Root detection", "state": "present"}, {"id": "screenshots", "name": "S", "state": "missing"}]')
+    told = [Finding("android_root_detection", "No root detection found", "info"), Finding("android_prevent_screenshot", "Screenshots are not blocked", "info")]
+    phases = [PhaseResult("mobsfscan", "mobsfscan", findings=told), PhaseResult("protections", "P", artifacts={"protections": str(table)})]
+    assert [f["title"] for f in report.problems(phases, [])] == ["Screenshots are not blocked"]

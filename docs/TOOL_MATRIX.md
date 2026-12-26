@@ -32,6 +32,7 @@ Argus runs other people's programs. It does not contain them. Each one runs as i
 | `apkhunt` | [APKHunt](https://github.com/Cyber-Buddy/APKHunt) | Android | GPL-3.0 | Static checks mapped to OWASP MASVS groups | Ran on all four systems |
 | `androbugs` | [AndroBugs](https://github.com/AndroBugs/AndroBugs_Framework) | Android | GPL-3.0 | Classic vulnerability vectors (unmaintained since 2015, needs Python 2, runs in Docker) | Ran in Docker on the Ubuntu 24.04 development machine |
 | `stacoan` | [StaCoAn](https://github.com/vincentcox/StaCoAn) | Android | MIT | Keyword triage with a browsable source tree (unmaintained) | Ran on all four systems |
+| `retire` | [Retire.js](https://github.com/RetireJS/retire.js) | Android and iOS | Apache-2.0 | JavaScript libraries with known vulnerabilities in hybrid apps and web pages | Ran on an APK with jQuery 2.1.4 and AngularJS 1.5.0 added |
 | `ipsw` | [ipsw](https://github.com/blacktop/ipsw) | iOS | MIT | Entitlements and Objective-C headers of the executable (class-dump on Linux) | Ran on all four systems |
 | `rcodesign` | [rcodesign](https://github.com/indygreg/apple-platform-rs) | iOS | MPL-2.0 | Who signed the app and with which hashes (codesign on Linux) | Ran on all four systems |
 

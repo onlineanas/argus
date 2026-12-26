@@ -71,7 +71,7 @@ class Scan:
         phases = state.get("phases") or []
         done = [PhaseResult.from_dict(p) for p in phases]
         items = report.extracted(done)
-        findings = report.combine([f for p in done for f in p.findings], items)
+        findings = report.problems(done, items)
         counts = Counter(f["severity"] for f in findings)
         return {"phases": [{k: v for k, v in p.items() if k not in ("findings", "extracted")} for p in phases], "findings": findings,
                 "summary": {s: counts[s] for s in SEVERITIES}, "progress": progress, "complete": False,
