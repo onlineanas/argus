@@ -15,7 +15,7 @@ Install Argus and the tools it runs on $WANT_NAME.
 
   --dynamic     also Frida, objection, mitmproxy, Drozer, RMS and bagbak
   --docker      also MobSF, ohmyg0sh and AndroBugs, which run in Docker
-  --advanced    also Ghidra, Appshark and Mariana Trench (about 1.5 GB)
+  --advanced    also Ghidra, Appshark, Mariana Trench and Retire.js (about 1.5 GB)
   --all         everything above
   --minimal     only Argus itself; its built-in checks need nothing else
   --dry-run     show what would be done and change nothing
@@ -102,7 +102,7 @@ packages=(python3 python3-venv ca-certificates)
 if [ "$MINIMAL" = 0 ]; then
   # APKHunt draws PDFs with Pango and does not start without it.
   packages+=(git default-jre-headless apksigner zipalign adb libpangoft2-1.0-0)
-  if wants dynamic; then packages+=(nodejs npm); fi
+  if wants dynamic || wants advanced; then packages+=(nodejs npm); fi
   # Docker's own packages (docker-ce) conflict with docker.io, so leave an existing Docker alone.
   if wants docker && ! command -v docker >/dev/null; then packages+=(docker.io); fi
 fi

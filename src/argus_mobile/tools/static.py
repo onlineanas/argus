@@ -6,9 +6,11 @@ import os
 import re
 import shutil
 import zipfile
+from datetime import date
 from pathlib import Path
+from typing import ClassVar
 
-from .. import appfiles, archive, proc
+from .. import appfiles, archive, proc, versions
 from ..model import Finding, PhaseResult, PhaseSkipped, RunConfig, Target, ToolError, ToolTimeout
 from .base import Tool
 from .common import fresh, is_library, json_lines, last_json, local_copy, locations, merge, own_code, read_json, sources, unpacked
@@ -216,6 +218,18 @@ class Mobsfscan(Tool):
     binaries = ("mobsfscan",)
     latest = "pypi:mobsfscan"
     LEVELS = {"ERROR": "high", "WARNING": "medium", "INFO": "info"}
+    # Rules that report something the code does not do. Their names alone read as if it did.
+    MISSING: ClassVar[dict[str, str]] = {
+        "android_certificate_pinning": "No certificate pinning found in the code",
+        "android_ssl_pinning": "No certificate pinning found in the code",
+        "android_certificate_transparency": "Certificate transparency is not enforced",
+        "android_prevent_screenshot": "Screenshots are not blocked",
+        "android_root_detection": "No root detection found",
+        "android_detect_tapjacking": "No protection against tapjacking found",
+        "android_tapjacking": "No protection against tapjacking found",
+        "android_safetynet": "No device integrity check found (SafetyNet or Play Integrity)",
+        "android_safetynet_api": "No device integrity check found (SafetyNet or Play Integrity)",
+    }
 
     def precheck(self, target: Target, config: RunConfig) -> None:
         sources(config)
@@ -240,8 +254,9 @@ class Mobsfscan(Tool):
             if names and not own:
                 severity = "info"
             shown = next((f for n, (_p, f) in zip(names, places, strict=True) if n in own), None)
+            title = rule.replace("_", " ").capitalize() if names else self.MISSING.get(rule, rule.replace("_", " ").capitalize())
             findings.append(Finding(
-                rule, rule.replace("_", " ").capitalize() + (" (library code only)" if names and not own else ""), severity,
+                rule, title + (" (library code only)" if names and not own else ""), severity,
                 description=meta.get("description", ""), location=locations(own or names),
                 evidence=shown["match_string"].strip()[:300] if shown else "", secret=bool(shown) and rule.startswith("hardcoded_"),
                 masvs=meta.get("masvs", ""), cwe=meta.get("cwe", "").split(":")[0]))
@@ -503,4 +518,65 @@ class Ohmyg0sh(Tool):
         return self.result(findings=findings, artifacts={"ohmyg0sh": str(work / "result.json")})
 
 
-STATIC = (Apktool, Jadx, Apksigner, Apkid, Radare2, Quark, Mobsfscan, Trufflehog, Ohmyg0sh, Apkhunt, Androbugs, Stacoan)
+class Retire(Tool):
+    id = "retire"
+    name = "Retire.js"
+    platforms = ("android", "ios")
+    license = "Apache-2.0"
+    url = "https://github.com/RetireJS/retire.js"
+    summary = "JavaScript libraries with known vulnerabilities in hybrid apps and web pages"
+    timeout = 300
+    binaries = ("retire",)
+    latest = "npm:retire"
+    KINDS = (".js", ".bundle", ".jsbundle")
+    LEVELS: ClassVar[dict[str, str]] = {"critical": "high", "high": "high", "medium": "medium", "low": "low"}
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        known = proc.tools_home() / "opt" / "retire" / "vulnerabilities.json"
+        if not known.is_file():
+            raise ToolError("the list of known vulnerabilities is missing; fetch it with: argus install retire --update")
+        with zipfile.ZipFile(target.path) as zf:
+            if not any(n.lower().endswith(self.KINDS) for n in zf.namelist()):
+                raise PhaseSkipped("the app contains no JavaScript files")
+        root, work = unpacked(target, config), fresh(config.workdir(self.id))
+        out = work / "retire.json"
+        # A local list, so that nothing is fetched. It exits with 13 when it found something.
+        proc.run([self.binary(), "--path", str(root), "--jsrepo", str(known), "--cachedir", str(work / "cache"),
+                  "--ext", ",".join(k[1:] for k in self.KINDS), "--outputformat", "json", "--outputpath", str(out)],
+                 timeout, log(config, self), cwd=work, ok=(0, 13))
+        libraries: dict[tuple[str, str], tuple[set[str], list[dict]]] = {}
+        for entry in read_json(out, self.name).get("data", []):
+            path = Path(entry["file"])
+            name = str(path.relative_to(root)) if path.is_relative_to(root) else path.name
+            for library in entry.get("results", []):
+                if problems := library.get("vulnerabilities"):
+                    places, _ = libraries.setdefault((library["component"], library["version"]), (set(), problems))
+                    places.add(name)
+        findings = []
+        for (component, version), (places, problems) in sorted(libraries.items()):
+            levels = [self.LEVELS.get(p.get("severity", ""), "low") for p in problems]
+            fixed = [p["below"] for p in problems if p.get("below")]
+            findings.append(Finding(
+                f"retire-{component}", f"JavaScript library with known vulnerabilities: {component} {version}",
+                min(levels, key=("high", "medium", "low").index), location=locations(sorted(places)),
+                description="; ".join(dict.fromkeys(s for p in problems if (s := p.get("identifiers", {}).get("summary"))))[:1500],
+                evidence=f"{len(problems)} known: {', '.join(self.names(problems))}"[:600],
+                masvs="MASVS-CODE-3", cwe="CWE-1395",
+                recommendation=f"Update {component}"
+                               + (f" to {max(fixed, key=versions.key)} or newer." if len(fixed) == len(problems)
+                                  else ", or replace it: some of these have no fixed version.")))
+        checked = date.fromtimestamp(known.stat().st_mtime).isoformat()
+        return self.result(findings=findings, facts={"JavaScript libraries": f"{len(libraries)} with known vulnerabilities (list of {checked})"},
+                           artifacts={"retire": str(out)})
+
+    @staticmethod
+    def names(problems: list[dict]) -> list[str]:
+        """The CVE number of each problem, or the best other name it has."""
+        found = []
+        for problem in problems:
+            ids = problem.get("identifiers", {})
+            found += ids.get("CVE") or [ids.get("githubID") or ids.get("summary") or "unnamed"]
+        return list(dict.fromkeys(found))
+
+
+STATIC = (Apktool, Jadx, Apksigner, Apkid, Radare2, Quark, Mobsfscan, Trufflehog, Ohmyg0sh, Apkhunt, Androbugs, Stacoan, Retire)

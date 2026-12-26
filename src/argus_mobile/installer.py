@@ -407,6 +407,18 @@ def bagbak() -> str:
     return _npm("bagbak", "bagbak", "bagbak")
 
 
+def retire() -> str:
+    version = _npm("retire", "retire", "retire")
+    source = "https://raw.githubusercontent.com/RetireJS/retire.js/master/repository/jsrepository-v5.json"
+    part = download(source, opt("retire") / "vulnerabilities.part")
+    try:
+        json.loads(part.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise InstallError("the list of known vulnerabilities did not arrive whole; try again") from exc
+    part.replace(opt("retire") / "vulnerabilities.json")
+    return version
+
+
 @dataclass(frozen=True)
 class Recipe:
     group: str
@@ -437,6 +449,7 @@ RECIPES = {
     "bagbak": Recipe("dynamic", bagbak, "npm:bagbak", "bagbak"),
     "ghidra": Recipe("advanced", ghidra, "github:NationalSecurityAgency/ghidra", "analyzeHeadless"),
     "appshark": Recipe("advanced", appshark, "github:bytedance/appshark", "appshark"),
+    "retire": Recipe("advanced", retire, "npm:retire", "retire"),
     "mariana-trench": Recipe("advanced", mariana_trench, "pypi:mariana-trench", "mariana-trench"),
 }
 ALIASES = {"objection": "frida", "mitmproxy": "frida"}

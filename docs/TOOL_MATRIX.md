@@ -109,7 +109,7 @@ The [SRS](SRS.md) was checked against each project. These entries turned out dif
 
 ## Added beyond the requirements
 
-mobsfscan, TruffleHog, APKiD, apksigner, OSV, ipsw, rcodesign and bagbak, plus three phases of Argus's own on a device
+mobsfscan, TruffleHog, APKiD, Retire.js, apksigner, OSV, ipsw, rcodesign and bagbak, plus three phases of Argus's own on a device
 and the `argus patch` command.
 
 ## Left out

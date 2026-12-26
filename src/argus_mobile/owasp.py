@@ -37,7 +37,7 @@ def label(finding: Finding) -> str:
     """The closest category, or nothing when neither the CWE nor MASVS says enough."""
     if finding.secret:
         return "M1"
-    if finding.id.startswith("osv-"):
+    if finding.id.startswith(("osv-", "retire-")):
         return "M2"
     cwe = finding.cwe.upper().removeprefix("CWE-").split(",")[0].strip()
     parts = finding.masvs.upper().removeprefix("MASVS-").split("-")

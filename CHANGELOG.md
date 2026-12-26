@@ -26,6 +26,13 @@
 - OWASP Mobile Top 10 (2024) labels next to MASVS and CWE
 - MD5, SHA-1, SHA-256, permissions, components, signature and certificate, without any other tool
 
+### New checks
+
+- Protections table for Android and iOS: certificate pinning, screenshot blocking, root or jailbreak detection, position-independent code (ASLR), stack canaries, ARC, encryption, symbols, backup and debugging, each present, missing or unknown
+- Whether ProGuard or R8 renamed the app's own code
+- Retire.js finds JavaScript libraries with known vulnerabilities in hybrid apps, once installed with `argus install retire`. Scanning with it needs no internet access
+- Titles that say what is missing, such as "Screenshots are not blocked"
+
 ### Tools
 
 - Argus looks for new releases of itself, MobSF and every tool at each start and asks before updating; `argus update` does it on demand

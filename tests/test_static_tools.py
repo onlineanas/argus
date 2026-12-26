@@ -88,7 +88,8 @@ json.dump({'errors': [], 'results': {
   'cbc_padding_oracle': {'metadata': meta, 'files': [hit('com/app/A.java', 'AES/CBC')]},
   'weak_hash': {'metadata': meta, 'files': [hit('com/google/B.java', 'MD5')]},
   'hardcoded_password': {'metadata': meta, 'files': [hit('com/app/C.java', 'pw = "hunter2hunter2"')]},
-  'no_pinning': {'metadata': {**meta, 'severity': 'INFO'}}}}, open(args[args.index('-o') + 1], 'w'))
+  'no_pinning': {'metadata': {**meta, 'severity': 'INFO'}},
+  'android_prevent_screenshot': {'metadata': {**meta, 'severity': 'INFO'}}}}, open(args[args.index('-o') + 1], 'w'))
 """)
     result = run(static.Mobsfscan, apk)
     assert result.status is Status.SKIPPED and "JADX" in result.reason
@@ -99,6 +100,7 @@ json.dump({'errors': [], 'results': {
     assert found["weak_hash"].severity == "info" and "library" in found["weak_hash"].title
     assert "hunter2" not in found["hardcoded_password"].evidence
     assert found["no_pinning"].severity == "info"
+    assert found["android_prevent_screenshot"].title == "Screenshots are not blocked"
 
 
 def test_mobsfscan_without_semgrep_is_a_failure_not_a_clean_result(fake, run, apk, tmp_path):
@@ -277,3 +279,30 @@ def test_own_code_scans_everything_when_there_is_only_library_code(tmp_path):
     (tmp_path / "androidx").mkdir()
     (tmp_path / "androidx" / "Y.java").touch()
     assert own_code(tmp_path) == [tmp_path]
+
+
+def test_retire_names_the_library_and_its_fixed_version(fake, run, tmp_path, apk):
+    fake("retire", """
+assert args[args.index('--jsrepo') + 1].endswith('vulnerabilities.json')
+root = args[args.index('--path') + 1]
+def bug(level, below, **ids): return {'severity': level, 'identifiers': {'summary': 'XSS', **ids}, **({'below': below} if below else {})}
+json.dump({'data': [
+  {'file': root + '/assets/www/jquery.js', 'results': [{'component': 'jquery', 'version': '2.1.4', 'vulnerabilities': [
+      bug('medium', '3.10.0', CVE=['CVE-2020-1']), bug('low', '3.9.0', githubID='GHSA-x')]}]},
+  {'file': root + '/assets/www/copy.js', 'results': [{'component': 'jquery', 'version': '2.1.4', 'vulnerabilities': [bug('medium', '3.10.0')]}]},
+  {'file': root + '/assets/www/angular.js', 'results': [{'component': 'angularjs', 'version': '1.5.0', 'vulnerabilities': [bug('high', None)]}]},
+  {'file': root + '/assets/www/safe.js', 'results': [{'component': 'vue', 'version': '3.5.0'}]}]},
+  open(args[args.index('--outputpath') + 1], 'w'))
+sys.exit(13)""")
+    assert "argus install retire" in run(static.Retire, apk).reason
+    known = Path(os.environ["ARGUS_HOME"]) / "opt" / "retire" / "vulnerabilities.json"
+    known.parent.mkdir(parents=True)
+    known.write_text("{}")
+    assert "no JavaScript" in run(static.Retire, apk).reason
+    result = run(static.Retire, fixtures.make_apk(tmp_path / "js.apk", files={"assets/www/jquery.js": b"x"}))
+    found = by_id(result)
+    assert set(found) == {"retire-jquery", "retire-angularjs"} and result.status is Status.SUCCESS
+    jquery = found["retire-jquery"]
+    assert jquery.severity == "medium" and jquery.recommendation == "Update jquery to 3.10.0 or newer."
+    assert "CVE-2020-1, GHSA-x" in jquery.evidence and "copy.js" in jquery.location and "assets/www/jquery.js" in jquery.location
+    assert found["retire-angularjs"].severity == "high" and "no fixed version" in found["retire-angularjs"].recommendation

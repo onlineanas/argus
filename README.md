@@ -81,7 +81,7 @@ The first install took 3 to 5 minutes in our tests with `--dynamic`. These optio
 |---|---|
 | `--dynamic` | Frida, objection, mitmproxy, Drozer, RMS, bagbak |
 | `--docker` | MobSF, ohmyg0sh, AndroBugs, which run in Docker |
-| `--advanced` | Ghidra, Appshark, Mariana Trench (about 1.5 GB) |
+| `--advanced` | Ghidra, Appshark, Mariana Trench, Retire.js (about 1.5 GB) |
 | `--all` | All of the above |
 | `--cli`, `--web`, `--both` | Choose the command line, the web version or both without being asked |
 | `--minimal` | Only Argus. Its built-in checks need nothing else |
