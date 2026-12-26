@@ -181,9 +181,9 @@ def is_symbol(value: str) -> bool:
     found = 0
     for number in re.finditer(r"(?<!\d)\d{1,2}", value):
         word = value[number.end():number.end() + int(number.group())]
-        if len(word) == int(number.group()) and re.fullmatch(r"_?[A-Za-z][a-z]{3,}([A-Z][a-z]*)*", word):
+        if len(word) == int(number.group()) and re.fullmatch(r"_?[A-Za-z][a-z]{3,}([A-Z][a-z]+)*", word):
             found += len(word)
-    return found >= 10 or found >= 5 and bool(re.match(r"[a-zA-Z]{0,2}\d", value))
+    return found >= 10
 
 
 def google(name: str, context: str) -> Kind:
