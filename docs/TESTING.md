@@ -11,10 +11,16 @@ Retire.js, and the unit tests.
 
 | System | Python | Install (`--dynamic --both`) | Second run | Unit tests | InsecureBankv2 (APK) | UnCrackable-L1 (IPA) |
 |---|---|---|---|---|---|---|
-@@ROWS@@
+| Kali rolling | 3.14 | 4 min 12 s | 4 s, nothing changed | 495 passed | Every phase that applied finished | Same |
+| Parrot Security | 3.13 | 3 min 38 s | 3 s | 487 passed | Same | Same |
+| Ubuntu 22.04 | 3.10 | 3 min 58 s | 7 s | 495 passed | Same | Same |
+| Ubuntu 24.04 | 3.12 | 3 min 50 s | 3 s | 487 passed | Same | Same |
 
 On all four, the wrong installer refuses to run, `--dry-run` changes nothing, and the built-in checks work with no other
 tool installed. The installer was also run with a package mirror that does not answer: it says so and stops.
+
+The last round showed that Ubuntu 22.04's Node.js 12 is too old for Retire.js, RMS and bagbak. The installer now brings a newer
+one for them. That fix was checked on Ubuntu 22.04 and Kali, which is why they ran more unit tests.
 
 **Not covered:** these were containers, not virtual machines. The `--docker` and `--advanced` options were run on an Ubuntu
 24.04 machine only.
