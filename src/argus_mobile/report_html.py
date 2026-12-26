@@ -93,6 +93,9 @@ SHOWN_FIRST = 10
 _KNOWN = {"Minimum SDK", "Target SDK", "Architectures", "Permissions", "Signature schemes"}  # facts the package details also give
 
 
+_STATE = {"present": "SUCCESS", "missing": "high"}
+
+
 def e(value: Any) -> str:
     return html.escape(str(value if value is not None else ""), quote=True)
 
@@ -267,6 +270,13 @@ def _phases(data: dict[str, Any]) -> str:
     return "".join(out)
 
 
+def _protections(data: dict[str, Any]) -> str:
+    rows = "".join(f"<tr><th scope=row>{e(p['name'])}</th><td class=tight><span class='pill {_STATE.get(p['state'], '')}'>{e(p['state'].capitalize())}</span></td>"
+                   f"<td class=muted>{e(p['detail'])}</td></tr>" for p in data["protections"])
+    return (f"<section id=protections><h2>Protections</h2><div class='panel scroll'><table>{rows}</table></div><p class='muted small in'>Judged from the "
+            "file. Unknown means that this scan could not tell.</p></section>") if rows else ""
+
+
 def render(data: dict[str, Any], run_dir: Path | None = None, notice: str = "") -> str:
     target, run, app = data["target"], data["run"], data["app"]
     analyzed = "path" in target
@@ -280,8 +290,8 @@ def render(data: dict[str, Any], run_dir: Path | None = None, notice: str = "") 
                     f'<span>{e(r["name"])}</span><b>{r["count"]}</b></button>' for r in data["owasp"])
     previews = "".join(f"<details class=g><summary><span class=t>{e(p['name'])}</span></summary><pre class=file tabindex=0>{e(p['text'])}</pre></details>"
                        for p in data["previews"].values())
-    sections = [("first", "Look first"), ("app", "App details"), ("data", "Extracted data"), ("findings", "Findings")]
-    parts = {"first": _look_first(data), "app": _app(data) if analyzed else "", "data": _extracted(data)}
+    sections = [("first", "Look first"), ("app", "App details"), ("protections", "Protections"), ("data", "Extracted data"), ("findings", "Findings")]
+    parts = {"first": _look_first(data), "app": _app(data) if analyzed else "", "protections": _protections(data), "data": _extracted(data)}
     links = "".join(f"<a href=#{i}>{t}</a>" for i, t in [*sections, *([("files", "Configuration files")] if previews else []),
                                                          ("method", "How this was tested")] if parts.get(i, "x"))
     findings = "".join(map(_finding, data["findings"])) or "<p class='panel in'>No findings.</p>"
@@ -297,7 +307,7 @@ def render(data: dict[str, Any], run_dir: Path | None = None, notice: str = "") 
         f"<div class='panel strip'>{counts}</div>"
         f"<h3>By OWASP Mobile Top 10 (2024)</h3><div class='panel owasp'>{risks}</div>"
         f"<p class='notice small'>{e(notice)}</p></section>"
-        f"{parts['first']}{parts['app']}{parts['data']}"
+        f"{parts['first']}{parts['app']}{parts['protections']}{parts['data']}"
         "<section id=findings><h2>Findings</h2><div class=bar><input id=q type=search placeholder='Search titles, files, tools or references' "
         f"aria-label='Search findings'></div>{findings}<p id=none class='panel in' hidden>Nothing matches these filters.</p></section>"
         f"{f'<section id=files><h2>Configuration files</h2>{previews}</section>' if previews else ''}{_phases(data)}"

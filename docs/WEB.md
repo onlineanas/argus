@@ -86,7 +86,7 @@ Several scans wait for each other. `--jobs 2` runs two at a time, if the compute
 | Page or tab | What it shows |
 |---|---|
 | **Scans** | Every uploaded app with its findings and status |
-| **Overview** | What to look at first, hashes, package details, certificate, and what the app is built with |
+| **Overview** | What to look at first, which protections the app has or lacks, hashes, package details, certificate, and what the app is built with |
 | **Findings** | One entry per problem, worst first, with what each tool said. Filter by severity, tool, text, or only the interesting ones |
 | **Extracted data** | Keys with what each one is and why it matters, passwords, PINs, domains, IP addresses, names, emails and phone numbers. Secrets are shortened unless the scan was started with "Show secrets in full" |
 | **Permissions**, **Components** | What the app may do, and which parts other apps can start |
@@ -100,6 +100,8 @@ Several scans wait for each other. `--jobs 2` runs two at a time, if the compute
 | **Help** | A short version of this guide |
 
 ![Findings](screenshots/web-findings.png)
+
+![Protections of an iOS practice app](screenshots/web-protections.png)
 
 ![Keys, passwords and addresses taken from a test app](screenshots/web-data.png)
 

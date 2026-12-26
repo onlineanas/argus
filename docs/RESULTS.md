@@ -61,6 +61,20 @@ Findings carry a label from the [OWASP Mobile Top 10, 2024 edition](https://owas
 [MASVS](https://mas.owasp.org/MASVS/) control and the CWE number. The label is a pointer for the reader, derived from the CWE
 or MASVS group. It is not an assessment against the Top 10.
 
+## Protections
+
+The table lists what an app does to protect itself, and also what is fine, so that a check that passed can be told apart from one
+that did not run.
+
+| State | Meaning |
+|---|---|
+| Present | There are signs of it in the file. That does not show how well it works |
+| Missing | The scan looked where it would be and found nothing. Unusual or hidden code can be overlooked, so confirm it on a device |
+| Unknown | This scan could not tell: no Java source, an encrypted iOS program, or a library that may or may not be used for it |
+
+**Obfuscated names** is measured: the share of the app's own classes with names such as `a` or `b0`, which ProGuard, R8 and similar
+tools give. Known libraries are left out. From 25% on it counts as present.
+
 ## When a tool fails
 
 | Phase | What is tried, in this order |
@@ -84,6 +98,7 @@ no line numbers.
 | `summary`, `owasp` | Counts by severity and by risk |
 | `findings[]` | `title`, `severity`, `impact`, `location`, `evidence`, `recommendation`, `owasp`, `masvs`, `cwe`, `tools`, `interesting` |
 | `categories[]`, `extracted[]` | `category`, `value`, `name`, `provider`, `service`, `confidence`, `why`, `locations`, `tools` |
+| `protections[]` | `id`, `name`, `state` (`present`, `missing` or `unknown`), `detail` |
 | `app` | Package details |
 | `phases[]` | `status`, `code`, `reason`, `attempts`, `duration_s`, `version` |
 | `files` | Paths of the manifest, decompiled source and raw tool output, relative to the folder |
