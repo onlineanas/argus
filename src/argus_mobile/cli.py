@@ -33,6 +33,7 @@ from .model import SEVERITIES, PhaseResult, RunConfig, Status, Target, ToolError
 from .tools import registry
 from .tools.base import Tool
 from .ui import SEVERITY_COLOUR, bad, good, info, paint, phase_line, say, warn
+from .web import launch
 
 EXIT_OK, EXIT_ERROR, EXIT_FINDINGS, EXIT_INTERRUPTED = 0, 1, 2, 130
 
@@ -105,6 +106,7 @@ def parser() -> argparse.ArgumentParser:
     u.add_argument("-y", "--yes", action="store_true", help="do not ask before installing")
     u.add_argument("--check", action="store_true", help="only show what is new; exit code 2 if something is")
     u.add_argument("--json", action="store_true", help="the same as --check, for scripts")
+    launch.options(sub.add_parser("web", help="start the web version on this computer"))
     doc = sub.add_parser("doctor", help="find missing or broken dependencies and say how to fix them")
     doc.add_argument("--fix", action="store_true", help="install broken tools again")
     doc.add_argument("--offline", action="store_true", help="do not test the internet connection")
@@ -489,7 +491,7 @@ def cmd_console(args: argparse.Namespace) -> int:
 
 
 def dispatch(args: argparse.Namespace) -> int:
-    commands = {"console": cmd_console, "scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install, "update": cmd_update, "doctor": cmd_doctor,
+    commands = {"console": cmd_console, "scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install, "update": cmd_update, "doctor": cmd_doctor, "web": launch.run,
                 "mobsf": cmd_mobsf, "device": cmd_device, "patch": cmd_patch}
     saved = settings.load() if args.command == "scan" and not (args.non_interactive or args.offline) else None
     check = start_check(saved) if saved is not None else None
