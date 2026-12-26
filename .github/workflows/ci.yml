@@ -1,0 +1,53 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e '.[dev]'
+      - run: pytest -q
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx run ruff check .
+      - run: shellcheck install-*.sh scripts/*.sh
+
+  install:
+    name: install on ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Kali, image: "kalilinux/kali-rolling", script: install-kali.sh }
+          - { name: Ubuntu 22.04, image: "ubuntu:22.04", script: install-ubuntu.sh }
+          - { name: Ubuntu 24.04, image: "ubuntu:24.04", script: install-ubuntu.sh }
+          - { name: Parrot, image: "parrotsec/core", script: install-parrot.sh }
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Argus without the other tools
+        run: ./${{ matrix.script }} --minimal
+      - name: Run it
+        run: |
+          ~/.local/bin/argus versions --offline
+          ~/.local/bin/argus scan README.md --type file --authorized --non-interactive --fail-on none --output /tmp/run
+          test -s /tmp/run/report.md
