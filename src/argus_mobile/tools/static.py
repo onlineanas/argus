@@ -1,0 +1,452 @@
+"""Local static analysis tools. None of them needs a device or sends anything anywhere."""
+
+from __future__ import annotations
+
+import os
+import re
+import zipfile
+from pathlib import Path
+
+from .. import archive, proc
+from ..model import Finding, PhaseResult, PhaseSkipped, RunConfig, Target, ToolError
+from .base import Tool
+from .common import fresh, is_library, json_lines, last_json, local_copy, locations, merge, read_json, sources, unpacked
+
+
+def log(config: RunConfig, tool: Tool) -> Path:
+    return config.run_dir / "logs" / f"{tool.id}.log"
+
+
+class Apktool(Tool):
+    id = "apktool"
+    name = "Apktool"
+    license = "Apache-2.0"
+    url = "https://github.com/iBotPeaches/Apktool"
+    summary = "Decode the manifest, resources and smali"
+    binaries = ("apktool",)
+    latest = "github:iBotPeaches/Apktool"
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        out = config.workdir(self.id) / "decoded"
+        proc.run([self.binary(), "d", "-f", "-o", str(out), str(target.path)], timeout, log(config, self))
+        if not (out / "AndroidManifest.xml").exists():
+            raise ToolError("no decoded manifest was written")
+        return self.result(artifacts={"apktool": str(out)})
+
+
+class Jadx(Tool):
+    id = "jadx"
+    name = "JADX"
+    license = "Apache-2.0"
+    url = "https://github.com/skylot/jadx"
+    summary = "Decompile to Java source for the scanners that follow"
+    timeout = 600
+    binaries = ("jadx",)
+    latest = "github:skylot/jadx"
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        out = fresh(config.workdir(self.id) / "out")
+        output = proc.run([self.binary(), "--no-res", "-d", str(out), str(target.path)], timeout, log(config, self), ok=None)
+        found = out / "sources"
+        if not found.is_dir() or not any(found.rglob("*.java")):
+            raise ToolError(f"no Java source was produced: {output.strip()[-200:]}")
+        # JADX exits with an error when any single method fails to decompile. The rest is still good.
+        errors = re.search(r"finished with errors, count: (\d+)", output)
+        return self.result(artifacts={"jadx_sources": str(found)},
+                           facts={"Methods JADX could not decompile": int(errors.group(1))} if errors else {})
+
+
+class Apksigner(Tool):
+    id = "apksigner"
+    name = "apksigner"
+    license = "Apache-2.0"
+    url = "https://developer.android.com/tools/apksigner"
+    summary = "Verify the APK signature and read its certificate"
+    timeout = 120
+    binaries = ("apksigner",)
+    hint = "sudo apt install apksigner"
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        out = proc.run([self.binary(), "verify", "--verbose", "--print-certs", str(target.path)], timeout,
+                       log(config, self), ok=(0, 1))
+        findings = []
+        if "DOES NOT VERIFY" in out:
+            why = locations(ln.removeprefix("ERROR: ") for ln in out.splitlines() if ln.startswith("ERROR:"))
+            findings.append(Finding("signature-invalid", "APK signature does not verify", "high", evidence=why,
+                                    masvs="MASVS-RESILIENCE-2", cwe="CWE-347"))
+        elif "Verifies" not in out:
+            raise ToolError(f"unexpected output: {out.strip()[-200:]}")
+        names = sorted(set(re.findall(r"certificate DN: (.+)", out)))
+        sizes = [int(n) for n in re.findall(r"key algorithm: RSA\n.*?key size \(bits\): (\d+)", out)]
+        if sizes and min(sizes) < 2048:
+            findings.append(Finding("weak-signing-key", f"Signing key is only {min(sizes)} bits", "medium",
+                                    evidence=f"RSA {min(sizes)}", masvs="MASVS-CRYPTO-1", cwe="CWE-326",
+                                    recommendation="Rotate to a 2048-bit or larger key with signature scheme v3."))
+        return self.result(findings=findings, facts={"Signer": "; ".join(names)} if names else {})
+
+
+class Apkid(Tool):
+    id = "apkid"
+    name = "APKiD"
+    license = "GPL-3.0 or commercial"
+    url = "https://github.com/rednaga/APKiD"
+    summary = "Identify packers, obfuscators and anti-analysis code"
+    timeout = 180
+    binaries = ("apkid",)
+    version_args = ("--help",)
+    latest = "pypi:apkid"
+    TITLES = {"packer": "App is packed", "obfuscator": "Obfuscator detected", "anti_vm": "Emulator detection",
+              "anti_debug": "Debugger detection", "anti_disassembly": "Anti-disassembly code",
+              "anti_root": "Root detection", "protector": "Protector detected", "abnormal": "Abnormal file structure"}
+
+    def version(self) -> str | None:
+        if known := proc.installed_version(self.id):
+            return known
+        out = proc.quick([self.binary(), "--help"]) if self.binary() else ""
+        match = re.search(r"APKiD (\d+(?:\.\d+)+)", out)
+        return match.group(1) if match else None
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        data = last_json(proc.run([self.binary(), "-j", str(target.path)], timeout, log(config, self)))
+        hits: dict[str, dict[str, set[str]]] = {}
+        for entry in data.get("files", []):
+            member = entry["filename"].rpartition("!")[2]
+            for kind, names in entry.get("matches", {}).items():
+                for name in names:
+                    hits.setdefault(kind, {}).setdefault(name, set()).add(member)
+        findings = [
+            Finding(f"apkid-{kind}", self.TITLES[kind], "info", evidence=", ".join(sorted(names)),
+                    location=locations(sorted(set().union(*names.values()))), masvs="MASVS-RESILIENCE-3",
+                    description="Static results for this app may be incomplete." if kind == "packer" else "")
+            for kind, names in hits.items() if kind in self.TITLES
+        ]
+        compiler = ", ".join(sorted(hits.get("compiler", {})))
+        return self.result(findings=findings, facts={"Compiler": compiler} if compiler else {})
+
+
+class Quark(Tool):
+    id = "quark"
+    name = "Quark-Engine"
+    license = "GPL-3.0"
+    url = "https://github.com/quark-engine/quark-engine"
+    summary = "Score suspicious behaviour against a rule set"
+    timeout = 600
+    binaries = ("quark",)
+    latest = "pypi:quark-engine"
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        out = fresh(config.workdir(self.id)) / "quark.json"
+        proc.run([self.binary(), "-a", str(target.path), "-s", "-o", str(out)], timeout, log(config, self))
+        data = read_json(out, self.name)
+        findings = []
+        for crime in data.get("crimes", []):
+            confidence = int(str(crime.get("confidence", "0")).rstrip("%") or 0)
+            if confidence < 80:
+                continue
+            findings.append(Finding(
+                f"quark-{crime.get('rule', '').removesuffix('.json')}", str(crime.get("crime", "")),
+                "info",
+                evidence=f"confidence {confidence}%; labels: {', '.join(crime.get('label', []))}",
+                description="A behaviour seen in the code, not a vulnerability. Check that the app has a reason for it.",
+            ))
+        return self.result(findings=findings, artifacts={"quark": str(out)}, facts={
+            "Quark threat level": f"{data.get('threat_level', 'unknown')} (score {data.get('total_score', '?')})"})
+
+
+class Mobsfscan(Tool):
+    id = "mobsfscan"
+    name = "mobsfscan"
+    license = "LGPL-3.0"
+    url = "https://github.com/MobSF/mobsfscan"
+    summary = "Source rules for crypto, WebView, SQL, logging and TLS mistakes"
+    timeout = 600
+    binaries = ("mobsfscan",)
+    latest = "pypi:mobsfscan"
+    LEVELS = {"ERROR": "high", "WARNING": "medium", "INFO": "info"}
+
+    def precheck(self, target: Target, config: RunConfig) -> None:
+        sources(config)
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        root = sources(config)
+        out = fresh(config.workdir(self.id)) / "mobsfscan.json"
+        # It runs semgrep, which lives beside it in the same environment.
+        path = os.pathsep.join([str(Path(os.path.realpath(self.binary())).parent), os.environ.get("PATH", "")])
+        proc.run([self.binary(), "--json", "-o", str(out), str(root)], timeout, log(config, self), ok=(0, 1),
+                 env={"PATH": path, "SEMGREP_SEND_METRICS": "off", "SEMGREP_ENABLE_VERSION_CHECK": "0"})
+        data = read_json(out, self.name)
+        if any(isinstance(e, str) and "semgrep not found" in e for e in data.get("errors", [])):
+            raise ToolError("semgrep is missing, so the code rules did not run; reinstall with: argus install mobsfscan")
+        findings = []
+        for rule, hit in data.get("results", {}).items():
+            meta, files = hit["metadata"], hit.get("files") or []
+            places = [(Path(f["file_path"]), f) for f in files]
+            names = [f"{p.relative_to(root) if p.is_relative_to(root) else p}:{f['match_lines'][0]}" for p, f in places]
+            own = [n for n in names if not is_library(n)]
+            severity = self.LEVELS.get(meta.get("severity"), "info")
+            if names and not own:
+                severity = "info"
+            shown = next((f for n, (_p, f) in zip(names, places, strict=True) if n in own), None)
+            findings.append(Finding(
+                rule, rule.replace("_", " ").capitalize() + (" (library code only)" if names and not own else ""), severity,
+                description=meta.get("description", ""), location=locations(own or names),
+                evidence=shown["match_string"].strip()[:300] if shown else "", secret=bool(shown) and rule.startswith("hardcoded_"),
+                masvs=meta.get("masvs", ""), cwe=meta.get("cwe", "").split(":")[0]))
+        return self.result(findings=findings, artifacts={"mobsfscan": str(out)})
+
+
+class Trufflehog(Tool):
+    id = "trufflehog"
+    name = "TruffleHog"
+    platforms = ("android", "ios")
+    license = "AGPL-3.0"
+    url = "https://github.com/trufflesecurity/trufflehog"
+    summary = "Over 800 credential detectors, without contacting any provider"
+    timeout = 600
+    binaries = ("trufflehog",)
+    latest = "github:trufflesecurity/trufflehog"
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        roots = [unpacked(target, config)]
+        if src := config.artifacts.get("jadx_sources"):
+            roots.append(Path(src))
+        # --no-verification: verifying would send each candidate key to its provider.
+        out = proc.run([self.binary(), "filesystem", "--no-verification", "--no-update", "--json", *map(str, roots)], timeout,
+                       log(config, self))
+        findings, seen = [], set()
+        for hit in json_lines(out):
+            raw = hit.get("Raw")
+            if not raw or (hit.get("DetectorName"), raw) in seen:
+                continue
+            seen.add((hit.get("DetectorName"), raw))
+            where = hit["SourceMetadata"]["Data"]["Filesystem"]
+            path = Path(where["file"])
+            name = next((str(path.relative_to(r)) for r in roots if path.is_relative_to(r)), str(path))
+            findings.append(Finding(
+                f"trufflehog-{hit['DetectorName'].lower()}", f"{hit['DetectorName']} credential (unverified candidate)",
+                "low" if is_library(name) else "medium", evidence=raw, secret=True,
+                location=f"{name}:{where['line']}" if where.get("line") else name, masvs="MASVS-STORAGE-1", cwe="CWE-798",
+                recommendation="Confirm by hand. If it is real, revoke it and keep it on a server."))
+        return self.result(findings=findings, artifacts={"unpacked": str(roots[0])})
+
+
+class Radare2(Tool):
+    id = "radare2"
+    name = "radare2"
+    platforms = ("android", "ios")
+    license = "LGPL-3.0"
+    url = "https://github.com/radareorg/radare2"
+    summary = "Binary protections in native libraries and the iOS executable"
+    binaries = ("rabin2",)
+    version_args = ("-v",)
+    latest = "github:radareorg/radare2"
+    ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+
+    def native_libs(self, target: Target) -> list[str]:
+        with zipfile.ZipFile(target.path) as zf:
+            names = zf.namelist()
+        for abi in self.ABIS:  # the same libraries repeat for every ABI; one set is enough
+            if found := [n for n in names if re.fullmatch(rf"lib/{abi}/[^/]+\.so", n)]:
+                return found
+        return []
+
+    def precheck(self, target: Target, config: RunConfig) -> None:
+        if target.platform == "android" and not self.native_libs(target):
+            raise PhaseSkipped("the APK has no native libraries")
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        clock = proc.Deadline(timeout)
+        root = unpacked(target, config)
+        if target.platform == "ios":
+            return self.mach_o(ios_binary(target, root), config, clock)
+        hits: dict[str, list[str]] = {}
+        names = self.native_libs(target)
+        for name in names:
+            info = last_json(proc.run([self.binary(), "-Ij", str(root / name)], clock.left, log(config, self), ok=None))["info"]
+            for problem, bad in (("canary", not info.get("canary")), ("nx", not info.get("nx")),
+                                 ("relro", info.get("relro") in (None, "", "no"))):
+                if bad:
+                    hits.setdefault(problem, []).append(name)
+        text = {"canary": ("Native libraries without stack canaries", "low", "CWE-693", "Build with -fstack-protector-strong."),
+                "nx": ("Native libraries with an executable stack", "medium", "CWE-693", "Link with -z noexecstack."),
+                "relro": ("Native libraries without RELRO", "low", "CWE-693", "Link with -z relro -z now.")}
+        return self.result(
+            findings=[Finding(f"native-{k}", text[k][0], text[k][1], evidence=f"{len(v)} of {len(names)} libraries",
+                              location=locations(v), masvs="MASVS-CODE-4", cwe=text[k][2], recommendation=text[k][3])
+                      for k, v in hits.items()],
+            facts={"Native libraries": len(names)})
+
+    def mach_o(self, path: Path, config: RunConfig, clock: proc.Deadline) -> PhaseResult:
+        arch = ["-a", "arm", "-b", "64"]
+        out = proc.run([self.binary(), *arch, "-Ij", str(path)], clock.left, log(config, self), ok=None)
+        info = last_json(out)["info"]
+        imports = proc.run([self.binary(), *arch, "-ij", str(path)], clock.left, ok=None)
+        names = {i.get("name", "") for i in last_json(imports).get("imports", [])}
+        findings = []
+
+        def add(id_, title, severity, evidence, fix, cwe="CWE-693"):
+            findings.append(Finding(id_, title, severity, evidence=evidence, location=path.name, masvs="MASVS-CODE-4", cwe=cwe,
+                                    recommendation=fix))
+
+        if info.get("crypto"):
+            add("fairplay", "Executable is encrypted (FairPlay)", "info", "cryptid is set",
+                "Dump a decrypted copy from a jailbroken device with bagbak; static results are incomplete until then.", "")
+        if not info.get("pic"):
+            add("no-pie", "Executable is not position independent", "medium", "PIE flag is missing", "Build with -pie.")
+        if not info.get("canary"):
+            add("no-canary", "Executable has no stack canaries", "low", "___stack_chk_guard is not imported",
+                "Build with -fstack-protector-all.")
+        if info.get("lang") == "objc" and not any("objc_release" in n or "objc_storeStrong" in n for n in names):
+            add("no-arc", "Automatic Reference Counting looks unused", "low", "objc_release is not imported", "Build with ARC on.")
+        risky = sorted({n.lstrip("_") for n in names} & {"strcpy", "strcat", "sprintf", "gets", "vsprintf", "stpcpy", "tmpnam"})
+        if risky:
+            add("unsafe-functions", "Unsafe C functions are imported", "low", ", ".join(risky), "Use the bounded variants.", "CWE-676")
+        weak = sorted({n.lstrip("_") for n in names} & {"CC_MD5", "CC_SHA1", "CC_MD5_Init", "CC_SHA1_Init"})
+        if weak:
+            findings.append(Finding("weak-hash", "Weak hash functions are imported", "low", evidence=", ".join(weak),
+                                    location=path.name, masvs="MASVS-CRYPTO-1", cwe="CWE-328", recommendation="Use SHA-256."))
+        return self.result(findings=findings, facts={"Executable": f"{info.get('class')} {info.get('arch')}{info.get('bits')}"})
+
+
+def ios_binary(target: Target, root: Path) -> Path:
+    with zipfile.ZipFile(target.path) as zf:
+        base = archive.app_dir(zf)
+        info = archive.load_plist(archive.read_member(zf, base + "Info.plist"))
+    name = str(info.get("CFBundleExecutable") or Path(base).stem)
+    path = (root / base / name).resolve()
+    if not path.is_relative_to(root.resolve()) or not path.is_file():
+        raise PhaseSkipped(f"the app's executable ({name}) is not in the IPA")
+    return path
+
+
+class Androbugs(Tool):
+    id = "androbugs"
+    name = "AndroBugs"
+    license = "GPL-3.0"
+    url = "https://github.com/AndroBugs/AndroBugs_Framework"
+    summary = "Classic vulnerability vectors (unmaintained since 2015, needs Python 2, runs in Docker)"
+    binaries = ("androbugs",)
+    LEVELS = {"Critical": "high", "Warning": "medium", "Notice": "low"}
+
+    def version(self) -> str | None:
+        return "1.0.0"
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        work = fresh(config.workdir(self.id))
+        local_copy(target, work)
+        proc.run([self.binary(), str(work), "-f", "/work/target.apk", "-v", "-o", "/work/report"], timeout, log(config, self))
+        reports = list((work / "report").glob("*.txt"))
+        if not reports:
+            raise ToolError("no report was written")
+        findings, text = [], reports[0].read_text(encoding="utf-8", errors="replace")
+        pattern = r"^\[(Critical|Warning|Notice)\]\s+(.*?)\s*\(Vector ID: (\w+)\):\n(.*?)(?=^\[\w+\]|^-{20}|\Z)"
+        for level, title, vector, body in re.findall(pattern, text, re.M | re.S):
+            findings.append(Finding(f"androbugs-{vector}", re.sub(r"<[^>]*>", "", title).strip(), self.LEVELS[level],
+                                    description=" ".join(body.split())[:1500]))
+        return self.result(findings=findings, artifacts={"androbugs": str(reports[0])})
+
+
+class Stacoan(Tool):
+    id = "stacoan"
+    name = "StaCoAn"
+    license = "MIT"
+    url = "https://github.com/vincentcox/StaCoAn"
+    summary = "Keyword triage with a browsable source tree (unmaintained)"
+    timeout = 600
+    binaries = ("stacoan",)
+
+    def version(self) -> str | None:
+        return "0.90"
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        work = fresh(config.workdir(self.id))
+        # It writes beside its own source and builds a shell command from the file name, so it gets a
+        # private folder of links and a copy of the target with a harmless name.
+        source = proc.tools_home() / "opt" / "stacoan" / "src"
+        for item in source.iterdir():
+            if item.name == "config.ini":
+                (work / item.name).write_text(item.read_text())
+            else:
+                (work / item.name).symlink_to(item)
+        local_copy(target, work)
+        output = proc.run([self.binary(), "--disable-browser", "--disable-server", "-p", "target.apk"], timeout,
+                          log(config, self), cwd=work, ok=None)
+        if "sorted_tosort" in output:
+            return self.result()  # it crashes while listing its top findings when there are none
+        start = work / "target_apk" / "report" / "start.html"
+        if not start.exists():
+            raise ToolError("no report was written")
+        chips = re.findall(r'grade-(\d+)">[^<]*</i>([^<]*?) : (\d+)</div>', start.read_text(encoding="utf-8", errors="replace"))
+        return self.result(artifacts={"stacoan": str(start)}, findings=[
+            Finding("stacoan-keyword", f"Keyword match: {word}", "low" if int(grade) >= 60 else "info",
+                    evidence=f"{count} matches, importance {grade} of 100") for grade, word, count in chips])
+
+
+class Apkhunt(Tool):
+    id = "apkhunt"
+    name = "APKHunt"
+    license = "GPL-3.0"
+    url = "https://github.com/Cyber-Buddy/APKHunt"
+    summary = "Static checks mapped to OWASP MASVS groups"
+    timeout = 900
+    binaries = ("apkhunt",)
+
+    def version(self) -> str | None:
+        changes = proc.tools_home() / "opt" / "apkhunt" / "CHANGELOG.md"
+        match = re.search(r"\d+\.\d+\.\d+", changes.read_text(errors="replace")) if changes.exists() else None
+        return match.group(0) if match else None
+
+    latest = "github:Cyber-Buddy/APKHunt"
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        work = fresh(config.workdir(self.id))
+        out = work / "apkhunt.json"
+        proc.run([self.binary(), str(target.path), str(out)], timeout, log(config, self), env={
+            "ARGUS_OFFLINE": "1" if config.offline else "0", "APKHUNT_STATE_DIR": str(work), "SECRET_KEY": os.urandom(16).hex()})
+        findings = []
+        for item in read_json(out, self.name)["findings"]:
+            place = re.sub(r"^.*?/jadx_output/(sources/|resources/)?", "", item.get("file", ""))
+            severity = item.get("severity", "Info").lower()
+            findings.append(Finding(
+                item["id"], item.get("rule_title") or item["id"],
+                "info" if is_library(place) else severity if severity in self.LEVELS else "info",
+                description=item.get("desc", ""), evidence=str(item.get("code", "")).strip()[:300],
+                location=f"{place}:{item['line']}" if item.get("line") else place,
+                masvs=item.get("masvs", ""), cwe=item.get("cwe", "") or ""))
+        return self.result(findings=merge(findings), artifacts={"apkhunt": str(out)})
+
+    LEVELS = ("critical", "high", "medium", "low", "info")
+
+
+class Ohmyg0sh(Tool):
+    id = "ohmyg0sh"
+    name = "ohmyg0sh"
+    license = "MIT"
+    url = "https://github.com/mathtechstudio/ohmyg0sh"
+    summary = "Credential patterns for cloud, payment and developer services"
+    timeout = 600
+    binaries = ("ohmyg0sh",)
+    NOISE = ("LinkFinder", "IP_Address")
+
+    def version(self) -> str | None:
+        return proc.installed_version(self.id)  # the container prints a banner without its version
+
+    def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
+        work = fresh(config.workdir(self.id))
+        local_copy(target, work)
+        proc.run([self.binary(), str(work), "-f", "/work/target.apk", "--json", "-o", "/work/result.json"], timeout,
+                 log(config, self))
+        findings = []
+        for group in read_json(work / "result.json", self.name).get("results", []):
+            matches = [str(m).strip("\"'") for m in group.get("matches", [])]
+            if group["name"] in self.NOISE:
+                if matches:
+                    findings.append(Finding(f"ohmyg0sh-{group['name'].lower()}", f"{group['name'].replace('_', ' ')}: {len(matches)} matches",
+                                            "info", evidence=", ".join(matches[:15])))
+                continue
+            findings += [Finding(f"ohmyg0sh-{group['name'].lower()}", f"{group['name'].replace('_', ' ')} (candidate)", "medium", evidence=m,
+                                 secret=True, masvs="MASVS-STORAGE-1", cwe="CWE-798") for m in matches[:20]]
+        return self.result(findings=findings, artifacts={"ohmyg0sh": str(work / "result.json")})
+
+
+STATIC = (Apktool, Jadx, Apksigner, Apkid, Radare2, Quark, Mobsfscan, Trufflehog, Ohmyg0sh, Apkhunt, Androbugs, Stacoan)

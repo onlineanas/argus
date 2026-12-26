@@ -45,12 +45,13 @@ def pypi_latest(package: str) -> str:
     return json.loads(_open(f"https://pypi.org/pypi/{package}/json")[1])["info"]["version"]
 
 
-def github_latest(repo: str) -> str:
+def github_latest(source: str) -> str:
     """The release GitHub marks as latest.
 
-    The redirect needs no API quota. Tags are only a fallback: some projects carry stray tags
-    that sort above their real releases, so a version much newer than the rest is not trusted.
+    The redirect needs no API quota. Tags are only a fallback. Some projects carry old tags that sort
+    above their real releases, so a source can end in ``@prefix`` to say which tags count.
     """
+    repo, _, prefix = source.partition("@")
     try:
         url, _ = _open(f"https://github.com/{repo}/releases/latest", "HEAD")
         if "/releases/tag/" in url:
@@ -62,21 +63,15 @@ def github_latest(repo: str) -> str:
         capture_output=True, text=True, timeout=TIMEOUT * 3, check=True, stdin=subprocess.DEVNULL,
         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
     )
-    return newest_tag([line.split("refs/tags/", 1)[1] for line in done.stdout.splitlines() if "refs/tags/" in line])
+    tags = [line.split("refs/tags/", 1)[1] for line in done.stdout.splitlines() if "refs/tags/" in line]
+    return newest_tag(t for t in tags if t.startswith(prefix))
 
 
 def newest_tag(tags: Iterable[str]) -> str:
     stable = [t for t in tags if key(t) and not _UNSTABLE.search(t)]
     if not stable:
         raise ValueError("no usable tags")
-    majors: dict[int, int] = {}
-    for tag in stable:
-        majors[key(tag)[0]] = majors.get(key(tag)[0], 0) + 1
-    ordered = sorted(majors)
-    # Drop a leading major that jumps far beyond the previous one, such as date-style v20.08 after v3.
-    while len(ordered) > 1 and ordered[-1] > ordered[-2] + 10 and majors[ordered[-1]] < sum(majors.values()) / 2:
-        ordered.pop()
-    return max((t for t in stable if key(t)[0] == ordered[-1]), key=key)
+    return max(stable, key=key)
 
 
 def latest(source: str) -> str | None:

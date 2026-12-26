@@ -232,10 +232,20 @@ def test_version_check_without_network(monkeypatch):
 
 
 @pytest.mark.parametrize(("tags", "best"), [
-    (["v3.1.99", "v3.1.763", "v20.08.89", "v20.08.91"] + [f"v3.0.{i}" for i in range(9)], "v3.1.763"),
+    (["v3.1.99", "v3.1.763"], "v3.1.763"),
     (["1.9", "1.10", "2.0-rc1"], "1.10"), (["Ghidra_12.1_build", "Ghidra_12.2_build"], "Ghidra_12.2_build")])
 def test_newest_tag(tags, best):
     assert versions.newest_tag(tags) == best
+
+
+def test_old_date_style_tags_are_not_taken_for_the_latest(monkeypatch):
+    def refused(*_a, **_k):
+        raise OSError("refused")
+
+    listing = "".join(f"x\trefs/tags/{t}\n" for t in ("v20.08.91", "v3.1.99", "v3.1.763"))
+    monkeypatch.setattr(versions, "_open", refused)
+    monkeypatch.setattr(versions.subprocess, "run", lambda *_a, **_k: subprocess.CompletedProcess([], 0, listing))
+    assert versions.github_latest("blacktop/ipsw@v3.") == "v3.1.763"
 
 
 def test_version_order():

@@ -8,3 +8,8 @@
 - Built-in misconfiguration check and secret scanner, plus signing and technology checks
 - Guided wizard, config file, resume, version check
 - Markdown, HTML, JSON and SARIF reports
+
+### Static tools
+
+- Apktool, JADX, apksigner, APKiD, radare2, Quark-Engine, mobsfscan, TruffleHog, ohmyg0sh, APKHunt, AndroBugs and StaCoAn
+- `argus install` fetches the latest release of each tool into its own folder and records the version

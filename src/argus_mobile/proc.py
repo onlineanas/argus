@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -127,3 +128,11 @@ class Deadline:
         if left <= 0:
             raise ToolTimeout("the phase used up its time")
         return left
+
+
+def installed_version(name: str) -> str | None:
+    """The version `argus install` recorded for a tool it installed."""
+    try:
+        return json.loads((tools_home() / "installed.json").read_text()).get(name)
+    except (OSError, ValueError, AttributeError):
+        return None

@@ -10,7 +10,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, archive, devices, proc, report, settings, versions, wizard
+from . import __version__, archive, devices, installer, proc, report, settings, versions, wizard
 from .manager import PhaseManager
 from .model import SEVERITIES, PhaseResult, RunConfig, Status, Target
 from .tools import registry
@@ -72,6 +72,10 @@ def parser() -> argparse.ArgumentParser:
     v = sub.add_parser("versions", help="compare installed tools with their latest release")
     v.add_argument("--offline", action="store_true")
     v.add_argument("--json", action="store_true")
+    i = sub.add_parser("install", help="install or update the tools Argus runs")
+    i.add_argument("names", nargs="*", metavar="NAME", help="tools or groups: core (default), docker, dynamic, advanced, all")
+    i.add_argument("--update", action="store_true", help="also update tools that have a newer release")
+    i.add_argument("--dry-run", action="store_true", help="only show what would be done")
     return p
 
 
@@ -278,27 +282,37 @@ def cmd_phases(args: argparse.Namespace) -> int:
 
 
 def cmd_versions(args: argparse.Namespace) -> int:
-    infos = versions.check(registry(settings.load().get("external_tools")), not args.offline)
+    tools = registry(settings.load().get("external_tools"))
+    present = {t.id for t in tools if t.is_installed()}
+    infos = versions.check(tools, not args.offline)
     if args.json:
         say(json.dumps([vars(i) for i in infos], indent=2))
         return EXIT_OK
     say(f"{'TOOL':<24}{'INSTALLED':<14}{'LATEST':<14}STATUS")
     for i in infos:
         state = {True: paint("outdated", "yellow"), False: paint("current", "green"), None: "unknown"}[i.outdated]
-        if not i.installed:
+        if i.id not in present:
             state = paint("not installed", "dim")
         say(f"{i.name:<24}{i.installed or '-':<14}{i.latest or 'unknown':<14}{state}")
     return EXIT_OK
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    say(f"Installing into {proc.tools_home()}")
+    failed = installer.install(args.names, args.update, args.dry_run)
+    if failed:
+        say(f"\nNot installed: {', '.join(failed)}. Their phases will be skipped, and the report will say so.")
+    return EXIT_ERROR if failed else EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:
     proc.activate_tools_path()
     argv = list(sys.argv[1:] if argv is None else argv)
     args = parser().parse_args(argv or ["scan"])
-    commands = {"scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions}
+    commands = {"scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install}
     try:
         return commands[args.command](args)
-    except (UsageError, settings.ConfigError, archive.InvalidTarget) as exc:
+    except (UsageError, settings.ConfigError, archive.InvalidTarget, installer.InstallError) as exc:
         print(f"argus: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except EOFError:
