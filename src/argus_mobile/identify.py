@@ -166,7 +166,8 @@ def category_of(name: str) -> str:
 
 
 # Endings that mean a rule, a message or the name of a setting rather than the value itself.
-_LABEL = {"pattern", "regex", "hint", "label", "error", "prompt", "title", "message", "msg", "format", "field", "tag", "url", "uri", "type", "id"}
+_LABEL = {"pattern", "regex", "hint", "label", "error", "prompt", "title", "message", "msg", "format", "field", "tag", "url", "uri", "type", "id",
+          "preference", "preferences", "pref", "prefs", "setting", "settings", "heading", "slot", "button", "summary"}
 
 
 def is_label(name: str) -> bool:

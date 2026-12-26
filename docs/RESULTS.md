@@ -21,7 +21,7 @@ works without a network connection, follows your light or dark setting, and prin
 
 ## One problem, one entry
 
-Several tools often report the same thing. Argus knows about 27 common problems, such as a debuggable app or an exported
+Several tools often report the same thing. Argus knows about 29 common problems, such as a debuggable app or an exported
 provider, by the names each tool gives them, and lists each once with all tools that saw it. The same secret found by
 several tools is one entry too. Everything each tool said is still in `report.json` under `sources`, and in `artifacts/`.
 

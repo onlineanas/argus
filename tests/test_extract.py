@@ -151,6 +151,36 @@ def test_shapes(text, category, value):
     assert (category, value) in {(i.category, i.value) for i in extract.addresses(text, lambda _at: "f")}
 
 
+def test_password_in_an_address_never_shows_up_as_mail(scan):
+    url = "https://admin:S3cretPw9@db.acmebank.net/x"
+    cfg, results, items = scan(strings=("hello", url, "192.168.4.17"), java="class A {}", files={
+        "assets/config.json": f'{{"maps_api_key":"{fixtures.GOOGLE}","author":"Jane Tester"}}'.encode()})
+    # Without decompiled source the code's own text is read.
+    cfg.artifacts.clear()
+    items = identify.merge([identify.Item(**i) for i in PhaseManager(
+        [extract.Extract()], archive.inspect(cfg.run_dir.parent / "app.apk"), cfg).run()[0].extracted] + items)
+    assert not by(items, "email") and "db.acmebank.net" in by(items, "domain") and "192.168.4.17" in by(items, "ip")
+    assert "Jane Tester" in by(items, "username")
+    assert [i.name for i in items if i.category == "credential-url"] == [""]
+    assert [(i.service, i.name) for i in items if i.category == "api-key"] == [("Google Maps Platform", "maps_api_key")]
+    data = report.build(None, cfg, results, __import__("datetime").datetime.now())
+    assert "S3cretPw9" not in json.dumps(data) and "S3cretPw9" not in (cfg.run_dir / "state.json").read_text()
+
+
+@pytest.mark.parametrize(("name", "value"), [
+    ("login_request_source", "edit"), ("preferences_developer_misc_heading", "Miscellaneous"), ("preference_key_login_groups", "groups"),
+    ("password_label", "Secret1"), ("password", "Enter your password"), ("username", "user_name"), ("pin", "12"),
+])
+def test_names_of_settings_are_not_values(name, value):
+    assert extract.named(name, value, "f") is None
+
+
+def test_lists_of_field_names_and_setting_keys_are_not_secrets():
+    assert not list(extract.pairs('of("password", "clientCertificateAlias")'))
+    assert not list(extract.Extract.keys("notification_slot_1_key", "notification_slot_1_key", "", "f"))
+    assert not list(extract.Extract.keys("yearInReviewVisited2025", "preference_key_year_in_review_visited", "", "f"))
+
+
 def test_key_file(scan):
     _cfg, results, items = scan(files={"assets/client.p12": b"\x30\x82binary"})
     assert "assets/client.p12" in by(items, "private-key")
@@ -259,6 +289,25 @@ def test_the_same_problem_from_several_tools_becomes_one_entry():
     assert len(out) == 2
     assert out[0]["tools"] == ["misconfig", "androbugs", "mobsf"] and out[0]["severity"] == "critical" and len(out[0]["sources"]) == 3
     assert "Calculate MD5" in out[1]["evidence"]
+
+
+def test_ios_problems_are_merged_too():
+    found = [Finding("CHECK_GET_TASK_ALLOW", "App is debuggable (get-task-allow)", "critical", "misconfig"),
+             Finding("ios-get-task-allow", "Any debugger can attach to the app", "high", "ipsw"),
+             Finding("mobsf-x", "Application is debuggable (get-task-allow enabled)", "high", "mobsf"),
+             Finding("CHECK_ATS", "App Transport Security is turned off", "critical", "misconfig"),
+             Finding("mobsf-app-transport-security-allowsarbitraryloads-is-allowed", "App Transport Security AllowsArbitraryLoads is allowed", "high", "mobsf"),
+             Finding("ios-uiwebview", "Uses UIWebView, which cannot turn JavaScript off", "low", "ipsw"),
+             Finding("mobsf-y", "Binary makes use of UIWebView API", "low", "mobsf"),
+             Finding("CHECK_ATS_PARTIAL", "ATS is relaxed: NSAllowsLocalNetworking", "medium", "misconfig")]
+    assert [f["tools"] for f in report.combine(found, [])] == [["misconfig", "mobsf"], ["misconfig", "ipsw", "mobsf"], ["misconfig"], ["ipsw", "mobsf"]]
+
+
+def test_default_password_in_a_program(tmp_path):
+    app = fixtures.make_ipa(tmp_path / "a.ipa", files={"Test": b"\xcf\xfa\xed\xfe\0\0admin13412\0administrator1234567\0x admin99\0"})
+    cfg = RunConfig(run_dir=tmp_path, authorized=True, redact=False)
+    items = report.extracted(PhaseManager([extract.Extract()], archive.inspect(app), cfg).run())
+    assert {i.value for i in items if i.category == "password"} == {"admin13412"}
 
 
 def test_topics_are_complete():

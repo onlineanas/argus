@@ -24,15 +24,20 @@ def _topic(id_: str, title: str, pattern: str, cwe: str, masvs: str, impact: str
 
 
 TOPICS = (
-    _topic("debuggable", "The app can be debugged", r"CHECK_DEBUGGABLE|androbugs-DEBUGGABLE\b|MANIFEST_DEBUGGABLE|debug-enabled-for-app",
+    _topic("debuggable", "The app can be debugged", r"CHECK_DEBUGGABLE|CHECK_GET_TASK_ALLOW|ios-get-task-allow|get-task-allow|androbugs-DEBUGGABLE\b|MANIFEST_DEBUGGABLE|debug-enabled-for-app",
            "CWE-489", "MASVS-RESILIENCE-4", "Anyone with the phone in hand can attach a debugger, run code as the app and read its data.",
-           'Build a release version, without android:debuggable="true".'),
+           'Build a release version: no android:debuggable="true" on Android, no get-task-allow on iOS.'),
     _topic("backup", "App data can be copied through a backup", r"CHECK_ALLOW_BACKUP|androbugs-ALLOW_BACKUP|ALLOW_?BACKUP|data-can-be-backed-up",
            "CWE-530", "MASVS-STORAGE-2", "Someone with access to the unlocked phone, or to its backups, can read the app's private files.",
            'Set android:allowBackup="false", or list what may be backed up in data extraction rules.'),
     _topic("cleartext", "Unencrypted traffic is allowed", r"CHECK_CLEARTEXT|clear-?text-traffic|usesCleartextTraffic|SSL_URLS_NOT_IN_HTTPS",
            "CWE-319", "MASVS-NETWORK-1", "Others on the same network can read and change what the app sends over HTTP.",
            "Use HTTPS everywhere and turn cleartext traffic off in the network security configuration."),
+    _topic("ats", "App Transport Security is turned off", r"CHECK_ATS$|CHECK_ATS |AllowsArbitraryLoads is allowed|NSAllowsArbitraryLoads\b",
+           "CWE-319", "MASVS-NETWORK-1", "iOS no longer insists on HTTPS, so others on the network may read and change the traffic.",
+           "Remove NSAllowsArbitraryLoads, and name single exceptions where they cannot be avoided."),
+    _topic("uiwebview", "Uses the outdated UIWebView", r"ui-?webview", "CWE-477", "MASVS-PLATFORM-2",
+           "It cannot turn JavaScript off and no longer gets security updates.", "Use WKWebView."),
     _topic("old-android", "The app installs on outdated Android versions", r"CHECK_MIN_SDK|vulnerable-unpatched|MIN_?SDK",
            "CWE-1395", "MASVS-CODE-1", "Those versions no longer get security updates, so known holes in the system stay open.",
            "Raise minSdkVersion to a version that is still maintained."),

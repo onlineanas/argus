@@ -30,6 +30,8 @@ _NAMED = re.compile(
     (?: =|:|,|>|==|\.equals(?:IgnoreCase)?\( ) \s*
     (?: new\s+String\( )? "((?:[^"\\\n]|\\.){1,300})" """)
 _REVERSED = re.compile(r'"((?:[^"\\\n]|\\.){1,300})"\.equals(?:IgnoreCase)?\((?:this\.)?([A-Za-z_]\w{0,60})')
+_LIST = re.compile(r"""^[\w.\-]+["']\s*,\s*"[a-z]+(?:[A-Z][a-z]+)*"$""")  # "password", "userName": a list of names
+_DEFAULT = re.compile(r"(?i)(?<![\x20-\x7e])((?:admin|root|password|passw0rd|p@ssw0rd|letmein|welcome|qwerty|secret)[\d]{2,6}[!@#$%]?)(?![\x20-\x7e])")
 _NUMBER = re.compile(r"\b([A-Za-z_]\w{0,60})\s*(?:=|==|:)\s*(\d{4,8})\b")
 _SETTING = re.compile(r"(?m)^\s*([A-Za-z_][\w.\-]{0,80})\s*[=:]\s*([^\s\"'#;]{4,200})\s*$")
 _SETTING_FILES = (".properties", ".env", ".ini", ".cfg", ".conf", ".yml", ".yaml", ".toml", ".xcconfig")
@@ -37,6 +39,7 @@ _KEYWORD = re.compile(r"(?i)pass|pwd|\bpin|_pin|pin_?code|user|login|phone|tel|m
 
 # Only the scheme ignores case: with the whole pattern, "ſ" and "K" past \x7f would shut out s and k too.
 _URL = re.compile(r"""\b(?i:https?|wss?|ftps?|mqtts?)://[^\s"'<>\\^`{|}\x00-\x1f\x7f-\uffff]{4,600}""")
+_LOGIN_URL = re.compile(r"\b[a-z][a-z0-9+.\-]{1,20}://[^\s/:@'\"<>]{1,64}:[^\s/@'\"<>]{1,64}@([A-Za-z0-9.\-]+)", re.I)
 _IP = re.compile(r"(?<![\w.\-])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?::\d{2,5})?(?![\w\-]|\.\d)")
 _EMAIL = re.compile(r"(?<![\w.%+\-/@])[A-Za-z0-9][\w.%+\-]{0,63}@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,62})\.)+[A-Za-z]{2,24}(?![\w@]|\.\w)")
 _DOMAIN = re.compile(r"(?<![\w.@/$\-])(?:[a-z0-9](?:[a-z0-9\-]{0,62}[a-z0-9])?\.){1,5}(?:com|net|org|io|app|dev|cloud|co|me|info|biz|ai|gov|edu)"
@@ -45,11 +48,15 @@ _PHONE = re.compile(r"(?:\b(?:tel|sms|smsto):(\+?[\d(][\d\-(). ]{5,20}\d)|(?<![\
 _PIN = re.compile(r"\bsha(?:256/[A-Za-z0-9+/]{43}=|1/[A-Za-z0-9+/]{27}=)")
 _ESCAPED = re.compile(r"\\u[0-9a-fA-F]{4}")
 _BUILD_PATH = re.compile(r"(?<![\w.])(?:/Users|/home|C:[\\/]{1,2}Users)[\\/]{1,2}([A-Za-z][\w.\-]{1,30})[\\/]")
+# "notification_slot_1_key": what a setting is called, not what it holds.
+_SETTING_NAME = re.compile(r"[a-zA-Z]+(?:[_.\-](?:[a-zA-Z]+|\d{1,3}))+")
 _HEX_KEY = re.compile(r'"([0-9a-fA-F]{32}|[0-9a-fA-F]{48}|[0-9a-fA-F]{64})"')
 _KEY_USE = re.compile(r"SecretKeySpec|IvParameterSpec|PBEKeySpec|CCCrypt|Cipher\.getInstance")
 _KEY_FILES = {".p12": "PKCS#12 key store", ".pfx": "PKCS#12 key store", ".jks": "Java key store", ".bks": "Bouncy Castle key store",
               ".keystore": "Java key store", ".p8": "Private key", ".ppk": "PuTTY private key"}
 
+# Lists of other people's addresses that libraries carry, and license texts.
+_DATA_FILES = re.compile(r"(?i)public_?suffix|effective_tld|(^|/)(license|notice|copying|authors|third.?party)[^/]*$|/licenses?/|cacert|mime\.types|/verification\.properties$")
 # Build accounts and folders that name nobody.
 _NOBODY = {"runner", "travis", "jenkins", "builder", "build", "circleci", "ubuntu", "vsts", "root", "shared", "user", "vagrant",
            "distiller", "vscode", "node", "docker", "android-build", "buildbot", "nobody", "public", "username", "appveyor", "ci"}
@@ -97,6 +104,12 @@ def named(name: str, value: str, where: str, quoted: bool = True) -> Item | None
     if category == "pin":
         return Item("pin", value, name, "", "PIN code", "likely", "Anyone who opens the app file can read it.", "high", True, True,
                     [where]) if re.fullmatch(r"\d{4,8}", value) else None
+    if category == "username":
+        tail = [w for w in identify.words(name) if not w.isdigit()][-2:]
+        if not {tail[-1], "".join(tail)} & identify.WORDS["username"]:
+            return None  # "login_request_source" is about a login, not a login name
+        if tail[-1] in ("author", "developer", "name", "fullname") and re.fullmatch(r"[A-Z][\w'\-]+(?: [A-Z][\w.'\-]*){1,3}", value):
+            return Item("username", value, name, why="Someone who worked on the app or one of its libraries.", locations=[where])
     if re.search(r"\s", value) or not 3 <= len(value) <= 80 or value.endswith((":", "=", "/", ".")) or re.match(r"[a-z]+://", value):
         return None
     # "user_password" is the name of a setting or a screen text, not a password.
@@ -121,9 +134,37 @@ def special(item: Item) -> Item:
     return item
 
 
-def addresses(text: str, where, binary: bool = False) -> Iterator[Item]:
-    """Everything recognisable by its shape alone. ``where`` turns an offset into a place."""
+def default_passwords(text: str, where) -> Iterator[Item]:
+    """Whole texts such as "admin123" in compiled code, where nothing says what they are for."""
+    for match in _DEFAULT.finditer(text):
+        yield Item("password", match.group(1), "", "", "Text that looks like a default password", "guess",
+                   "Nothing in the app names it, so try it by hand at a sign-in screen.", "medium", True, True, [where(match.start())])
+
+
+def pairs(text: str) -> Iterator[tuple[str, str, int, str]]:
+    """Names with the quoted text that belongs to them."""
+    for match in _NAMED.finditer(text):
+        if not _LIST.match(match.group(0)):
+            yield match.group(1), match.group(2), match.start(), match.group(0)
+
+
+def addresses(text: str, where, binary: bool = False, whole: bool = False) -> Iterator[Item]:
+    """Everything recognisable by its shape alone. ``where`` turns an offset into a place.
+
+    ``whole`` is for lists with one text on each line: an IP address or domain must then fill its line.
+    """
     text = _ESCAPED.sub("      ", text)
+
+    def alone(match: re.Match[str]) -> bool:
+        return not whole or text[match.start() - 1 : match.start()] in ("", "\n") and text[match.end() : match.end() + 1] in ("", "\n")
+
+    for match in _LOGIN_URL.finditer(text):
+        host = match.group(1).lower()
+        if _valid_host(host) and not _NOISE.search(host):
+            yield Item("domain", host, confidence="certain", why="The app has a user name and password for it.", interesting=True, severity="low",
+                       locations=[where(match.start())])
+    # What comes before the @ in such an address is a password, not a mail account.
+    text = _LOGIN_URL.sub(lambda m: " " * len(m.group(0)), text)
     for match in _URL.finditer(text):
         url = match.group(0).rstrip(".,;:!)]*'")
         host = _host(url)
@@ -163,6 +204,8 @@ def addresses(text: str, where, binary: bool = False) -> Iterator[Item]:
     if binary:
         return  # version numbers and random bytes look just like these
     for match in _IP.finditer(text):
+        if not alone(match):
+            continue
         ip = match.group(0)
         first = ip.split(".")[0]
         before = text[max(0, match.start() - 24) : match.start()]
@@ -175,6 +218,8 @@ def addresses(text: str, where, binary: bool = False) -> Iterator[Item]:
         yield Item("ip", ip, confidence="likely" if private or ":" in ip else "guess", severity="low" if private else "info", interesting=private,
                    why="An address inside someone's network." if private else "May also be a version number.", locations=[where(match.start())])
     for match in _DOMAIN.finditer(text):
+        if not alone(match):
+            continue
         host = match.group(0)
         labels = host.split(".")
         if labels[0] in ("com", "org", "net", "io", "android", "java", "javax", "kotlin", "me", "co", "app", "dev", "www", "ai", "info") and (
@@ -229,23 +274,28 @@ class Extract(Tool):
             def where(at: int, name=name, text=text, lines=lines) -> str:
                 return f"{name}:{text.count(chr(10), 0, at) + 1}" if lines else name
 
-            items += addresses(text, where, binary or name.endswith(".dex"))
+            if _DATA_FILES.search(name):
+                continue
+            items += addresses(text, where, binary, name.endswith(".dex"))
+            if binary or name.endswith(".dex"):
+                items += default_passwords(text, where)
             if binary or name.endswith(".dex") or is_library(name):
                 continue
-            pairs = [(m.group(1), m.group(2), m.start()) for m in _NAMED.finditer(text) if _KEYWORD.search(m.group(1))] \
-                if len(text) < SOURCE_LIMIT else []
+            found = [(key, value, at) for key, value, at, _all in pairs(text)] if len(text) < SOURCE_LIMIT else []
             if suffix in _SETTING_FILES:
-                pairs += [(m.group(1), m.group(2), m.start()) for m in _SETTING.finditer(text) if _KEYWORD.search(m.group(1))]
-            for key, value, at in pairs:
-                if found := named(key, value, where(at)):
-                    items.append(found)
+                found += [(m.group(1), m.group(2), m.start()) for m in _SETTING.finditer(text)]
+            for key, value, at in found:
+                if _KEYWORD.search(key) and (item := named(key, value, where(at))):
+                    items.append(item)
+                elif identify.category_of(key) in ("api-key", "token"):
+                    items += self.keys(value, key, name, where(at))
 
     def resources(self, target: Target, items: list[Item]) -> None:
         """String resources and manifest settings, which carry names that say what a key is for."""
-        pairs: list[tuple[str, str, str]] = []
+        named_values: list[tuple[str, str, str]] = []
         with zipfile.ZipFile(target.path) as zf:
             if table := appfiles.table(zf):
-                pairs += [(n[7:], table.text(i), f"resources.arsc: {n}") for i, n in table.names().items() if n.startswith("string/")]
+                named_values += [(n[7:], table.text(i), f"resources.arsc: {n}") for i, n in table.names().items() if n.startswith("string/")]
             try:
                 root = archive.manifest(zf)
             except (axml.AxmlError, KeyError):
@@ -253,8 +303,8 @@ class Extract(Tool):
             for element in root.iter("meta-data") if root is not None else ():
                 value = element.get(axml.ANDROID + "value", "")
                 if value and not value.startswith("@"):
-                    pairs.append((element.get(axml.ANDROID + "name", ""), value, "AndroidManifest.xml: meta-data"))
-        for name, value, place in pairs:
+                    named_values.append((element.get(axml.ANDROID + "name", ""), value, "AndroidManifest.xml: meta-data"))
+        for name, value, place in named_values:
             items += addresses(value, lambda _at, place=place: place)
             items += self.keys(value, name, "", place)
             if found := named(name, value, place):
@@ -268,10 +318,11 @@ class Extract(Tool):
             if rule.id not in ("generic-credential", "basic-auth-url") and (match := rule.pattern.search(text.encode())):
                 yield identify.describe(match.group(match.lastindex or 0).decode("utf-8", "replace"), rule.id, rule.severity, name, context, place)
                 return
-        category = identify.category_of(name)
+        category = "" if identify.is_label(name) else identify.category_of(name)
         # Sixteen or more characters without spaces, mixed enough to be a key rather than a label.
         if category in ("api-key", "token") and re.fullmatch(r"[\w\-+/=.:]{16,200}", text) and entropy(text.encode()) >= 3.0 \
-                and re.search(r"\d", text) and not _PLACEHOLDER.search(text) and "://" not in text:
+                and re.search(r"\d", text) and not _PLACEHOLDER.search(text) and "://" not in text \
+                and not _SETTING_NAME.fullmatch(text):
             yield identify.describe(text, "", "medium", name, context, place)
 
     def source(self, root: Path, items: list[Item], known: list[str]) -> None:
@@ -303,9 +354,9 @@ class Extract(Tool):
                     items += self.keys(match.group(0), label.group(1) if label else "", f"{around} {name}", where(match.start()))
             if library:
                 continue
-            for match in _NAMED.finditer(text):
-                if _KEYWORD.search(match.group(1)) and (item := named(match.group(1), match.group(2), where(match.start()))):
-                    items.append(special(item) if ".equals" in match.group(0) else item)
+            for key, value, at, whole in pairs(text):
+                if _KEYWORD.search(key) and (item := named(key, value, where(at))):
+                    items.append(special(item) if ".equals" in whole else item)
             for match in _REVERSED.finditer(text):
                 if _KEYWORD.search(match.group(2)) and (item := named(match.group(2), match.group(1), where(match.start()))):
                     items.append(special(item))
@@ -320,12 +371,13 @@ class Extract(Tool):
                             and (len(value) in (16, 24, 32) or re.search(r"[\d ]", value)):
                         items.append(Item("crypto-key", value, label, "", "Encryption key, salt or start value", "likely",
                                           "Anyone who opens the app can decrypt what this protects.", "high", True, True, [where(match.start())]))
-            for match in _HEX_KEY.finditer(text):
+            encodes = bool(_KEY_USE.search(text)) or "Base64" in text
+            for match in _HEX_KEY.finditer(text) if not name.endswith("_Impl.java") else ():  # Room's own checksums
                 if len(set(match.group(1).lower())) > 6:
                     size = len(match.group(1)) * 4
                     items.append(Item("crypto-key", match.group(1), "", "", f"{size}-bit value in hexadecimal", "guess",
                                       "This long and in this form it is usually an encryption key or a hash to compare with.",
-                                      "medium", True, True, [where(match.start())]))
+                                      "medium" if encodes else "low", encodes, True, [where(match.start())]))
 
     @staticmethod
     def cap(items: list[Item], notes: list[str]) -> list[Item]:

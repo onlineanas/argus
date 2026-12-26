@@ -43,7 +43,8 @@ def what(finding: Finding) -> identify.Item | None:
     if not finding.id.startswith("CHECK_SECRET_SWEEP:"):
         found = next(((r, m) for r in RULES if r.id != "generic-credential" and (m := r.pattern.search(text.encode()))), None)
         if pair := _PAIR.match(text):
-            name, text = pair.group(1).split()[-1], pair.group(2)
+            if not pair.group(2).startswith("//"):  # "https", ":" and the rest of an address
+                name, text = pair.group(1).split()[-1], pair.group(2)
             if literals := _LITERAL.findall(finding.evidence):  # a line of code, or a quoted name and value
                 text = literals[-1]
             if not found and (identify.is_label(name) or text.endswith(":") or re.fullmatch(r"[^\d_]*\s[^\d_]*", text)):
@@ -79,6 +80,8 @@ def scrub(result: PhaseResult, config: RunConfig) -> PhaseResult:
                 finding.severity, finding.category, finding.owasp = "info", "other", owasp.label(finding)
                 continue
             finding.ref = ref(item.value)
+            if item.category == "credential-url":  # hide the password where it turns up on its own as well
+                ref(item.value.rpartition("@")[0].rpartition(":")[2])
             if item.value not in own:
                 item.tools = [result.id]
                 own.add(item.value)
