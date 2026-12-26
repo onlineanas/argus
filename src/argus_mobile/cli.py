@@ -32,7 +32,7 @@ from .manager import PhaseManager
 from .model import SEVERITIES, PhaseResult, RunConfig, Status, Target, ToolError, ToolTimeout
 from .tools import registry
 from .tools.base import Tool
-from .ui import SEVERITY_COLOUR, bad, good, info, mark, paint, phase_line, say, warn
+from .ui import SEVERITY_COLOUR, bad, good, info, paint, phase_line, say, warn
 
 EXIT_OK, EXIT_ERROR, EXIT_FINDINGS, EXIT_INTERRUPTED = 0, 1, 2, 130
 
@@ -273,13 +273,18 @@ def cmd_scan(args: argparse.Namespace, saved: dict | None = None) -> int:
     elif typed and wizard.yes_no("Save the API keys for next time (readable only by you)?"):
         settings.save({**saved, "api_keys": {**(saved.get("api_keys") or {}), **typed}})
 
+    live = ui.Live()
+
     def on_event(event: str, tool: Tool, result: PhaseResult | None) -> None:
-        live = sys.stdout.isatty()
-        if event == "start" and live:
-            print(f"{mark('info')} {paint('RUNNING ', 'blue')} {tool.name:<26} limit {config.timeout_for(tool.id, tool.timeout)}s",
-                  end="\r", flush=True)
-        elif event == "end":
-            say(("\033[K" if live else "") + phase_line(result))
+        done, total = manager.counts()
+        if event == "start":
+            live.start(f"[{done + 1}/{total}] {tool.name}", config.timeout_for(tool.id, tool.timeout))
+        elif event == "step":
+            live.step(result.reason or "")
+        elif event == "end" and result.status != Status.DISABLED:
+            live.line(phase_line(result))
+            if result.attempts and result.status == Status.SUCCESS:
+                info(f"           {tool.name}: the usual way failed, {result.attempts[-1]}"[:150])
 
     manager = PhaseManager(tools, target, config, on_event)
     if args.resume:
@@ -292,6 +297,7 @@ def cmd_scan(args: argparse.Namespace, saved: dict | None = None) -> int:
     try:
         results = manager.run()
     finally:
+        live.close()
         signal.signal(signal.SIGTERM, previous)
     try:
         add_versions(results, tools, not config.offline)
@@ -303,6 +309,8 @@ def cmd_scan(args: argparse.Namespace, saved: dict | None = None) -> int:
 
     say("\n" + "   ".join(paint(f"{s.capitalize()} {data['summary'][s]}", SEVERITY_COLOUR[s]) for s in SEVERITIES))
     info("Phases: " + ", ".join(f"{n} {s.lower()}" for s, n in sorted(data["statuses"].items())))
+    if data["categories"]:
+        info("Extracted: " + ", ".join(f"{c['name']} {c['count']}" for c in data["categories"]))
     for file in files:
         good(f"Wrote {file}")
     if manager.interrupted:

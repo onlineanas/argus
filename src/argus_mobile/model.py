@@ -46,6 +46,10 @@ class Finding:
     cwe: str = ""
     recommendation: str = ""
     secret: bool = False  # evidence holds a credential and must be redacted
+    category: str = ""  # one of identify.CATEGORIES, for findings about a value
+    ref: str = ""  # links findings and extracted values that are about the same secret
+    owasp: str = ""  # OWASP Mobile Top 10 (2024) label, such as "M9"
+    interesting: bool = False  # shown first in reports
 
     def __post_init__(self) -> None:
         if self.severity not in SEVERITIES:
@@ -63,6 +67,8 @@ class PhaseResult:
     findings: list[Finding] = field(default_factory=list)
     artifacts: dict[str, str] = field(default_factory=dict)
     facts: dict[str, Any] = field(default_factory=dict)
+    extracted: list[dict[str, Any]] = field(default_factory=list)  # identify.Item entries
+    attempts: list[str] = field(default_factory=list)  # what was tried, when the usual way did not work
     version: str | None = None
     outdated: bool | None = None
 

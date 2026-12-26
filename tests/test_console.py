@@ -49,13 +49,13 @@ def test_set_run_and_read_findings(con, apk, capsys):
     ran = {p["id"] for p in json.loads(Path("out/report.json").read_text())["phases"] if p["status"] == "SUCCESS"}
     assert ran == {"misconfig", "secrets"}
     out = do(con, capsys, "findings")
-    assert "App is debuggable" in out
+    assert "The app can be debugged" in out
     assert "medium" not in do(con, capsys, "findings high") and "misconfig" not in do(con, capsys, "findings secrets")
     assert "AndroidManifest.xml" in do(con, capsys, "findings 1")
     assert "[-]" in do(con, capsys, "findings 9999")
     assert "report.md" in do(con, capsys, "report")
     fresh = Console()
-    assert "App is debuggable" in do(fresh, capsys, "load out", "findings critical")
+    assert "The app can be debugged" in do(fresh, capsys, "load out", "findings critical")
 
 
 def test_run_asks_for_authorization_and_no_stops_it(con, apk, capsys, monkeypatch):

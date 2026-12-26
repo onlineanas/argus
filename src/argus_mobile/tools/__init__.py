@@ -7,7 +7,7 @@ from .base import Tool
 
 def registry(extra: list[dict] | None = None) -> list[Tool]:
     """Every phase, in the order it runs."""
-    from ..checks import BUILTIN
+    from ..checks import BUILTIN, LATE
     from .advanced import ADVANCED, ExternalTool
     from .dynamic import DYNAMIC
     from .ios import IOS_DYNAMIC, IOS_STATIC
@@ -15,7 +15,7 @@ def registry(extra: list[dict] | None = None) -> list[Tool]:
     from .network import NETWORK
     from .static import STATIC
 
-    tools = [cls() for cls in (*BUILTIN, *STATIC, *IOS_STATIC, Mobsf, *NETWORK, *DYNAMIC, *IOS_DYNAMIC, *ADVANCED)]
+    tools = [cls() for cls in (*BUILTIN, *STATIC, *IOS_STATIC, *LATE, Mobsf, *NETWORK, *DYNAMIC, *IOS_DYNAMIC, *ADVANCED)]
     for spec in extra or []:
         tools.append(ExternalTool(spec, {t.id for t in tools}))
     return tools

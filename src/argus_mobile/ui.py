@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import getpass
 import os
+import shutil
 import sys
+import threading
+import time
 
 from .model import PhaseResult, Status
 
@@ -74,6 +77,59 @@ def yes_no(question: str, default: bool = False) -> bool:
         if answer in ("n", "no"):
             return False
         say("  Please answer yes or no.")
+
+
+class Live:
+    """One line at the bottom of the terminal that shows what is running and for how long."""
+
+    def __init__(self) -> None:
+        self.on = sys.stdout.isatty()
+        self._lock = threading.Lock()
+        self._label = self._step = ""
+        self._since = self._limit = 0.0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self, label: str, limit: float) -> None:
+        if not self.on:
+            return
+        with self._lock:
+            self._label, self._step, self._since, self._limit = label, "", time.monotonic(), limit
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._tick, daemon=True)
+            self._thread.start()
+        self._draw()
+
+    def step(self, text: str) -> None:
+        self._step = text
+        self._draw()
+
+    def _tick(self) -> None:
+        while not self._stop.wait(1):
+            self._draw()
+
+    def _draw(self) -> None:
+        with self._lock:
+            if not self.on or not self._label:
+                return
+            took = int(time.monotonic() - self._since)
+            clock = f"{took // 60}:{took % 60:02} of {int(self._limit) // 60}:{int(self._limit) % 60:02}"
+            text = f"{self._label:<26} {clock}{'  ' + self._step if self._step else ''}"
+            room = shutil.get_terminal_size().columns - 14
+            print(f"\r{mark('info')} {paint('RUNNING ', 'blue')} {text[:max(room, 20)]}\033[K", end="", flush=True)
+
+    def line(self, text: str) -> None:
+        """Replace the live line with a finished one."""
+        with self._lock:
+            self._label = ""
+            say(("\r\033[K" if self.on else "") + text)
+
+    def close(self) -> None:
+        self._stop.set()
+        with self._lock:
+            if self.on and self._label:
+                print("\r\033[K", end="", flush=True)
+            self._label = ""
 
 
 def phase_line(result: PhaseResult) -> str:

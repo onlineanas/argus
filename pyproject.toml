@@ -9,7 +9,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "Anas" }]
-dependencies = ["PyYAML>=5.4"]
+dependencies = ["PyYAML>=5.4", "cryptography>=42"]
 dynamic = ["version"]
 keywords = ["android-security", "ios-security", "mobile-pentest", "owasp-masvs", "apk-analysis", "ipa-analysis"]
 classifiers = [

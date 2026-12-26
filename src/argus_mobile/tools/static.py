@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import zipfile
 from pathlib import Path
 
-from .. import archive, proc
-from ..model import Finding, PhaseResult, PhaseSkipped, RunConfig, Target, ToolError
+from .. import appfiles, archive, proc
+from ..model import Finding, PhaseResult, PhaseSkipped, RunConfig, Target, ToolError, ToolTimeout
 from .base import Tool
 from .common import fresh, is_library, json_lines, last_json, local_copy, locations, merge, own_code, read_json, sources, unpacked
 
@@ -28,10 +29,39 @@ class Apktool(Tool):
 
     def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
         out = config.workdir(self.id) / "decoded"
-        proc.run([self.binary(), "d", "-f", "-o", str(out), str(target.path)], timeout, log(config, self))
-        if not (out / "AndroidManifest.xml").exists():
-            raise ToolError("no decoded manifest was written")
-        return self.result(artifacts={"apktool": str(out)})
+
+        def decode(*flags: str):
+            def way(limit: float) -> list[str]:
+                fresh(out)
+                proc.run([self.binary(), "d", "-f", *flags, "-o", str(out), str(target.path)], limit, log(config, self))
+                if not (out / "AndroidManifest.xml").exists():
+                    raise ToolError("no decoded manifest was written")
+                return list(flags)
+
+            return way
+
+        def builtin(_limit: float) -> list[str]:
+            fresh(out)
+            archive.extract(target.path, out)
+            _info, files = appfiles.load(config.run_dir)
+            if "manifest" not in files:
+                raise ToolError("Argus could not decode the manifest either")
+            shutil.copyfile(files["manifest"], out / "AndroidManifest.xml")
+            if "strings" in files:
+                (out / "res" / "values").mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(files["strings"], out / "res" / "values" / "strings.xml")
+            return ["builtin"]
+
+        used = self.first_working(timeout, (
+            ("full decode", decode()),
+            ("damaged resources kept, no debug data", decode("--keep-broken-res", "--no-debug-info")),
+            ("code without resources", decode("--no-res")),
+            ("resources without code", decode("--no-src")),
+            ("Argus's own manifest and resource reader", builtin),
+        ))
+        note = {"--no-res": "resources were left out", "--no-src": "smali code was left out", "builtin": "decoded by Argus, without smali code"}
+        left_out = next((note[f] for f in used if f in note), "")
+        return self.result(artifacts={"apktool": str(out)}, facts={"Apktool decode": left_out} if left_out else {})
 
 
 class Jadx(Tool):
@@ -40,16 +70,37 @@ class Jadx(Tool):
     license = "Apache-2.0"
     url = "https://github.com/skylot/jadx"
     summary = "Decompile to Java source for the scanners that follow"
-    timeout = 600
+    timeout = 900
     binaries = ("jadx",)
     latest = "github:skylot/jadx"
 
     def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
-        out = fresh(config.workdir(self.id) / "out")
-        output = proc.run([self.binary(), "--no-res", "-d", str(out), str(target.path)], timeout, log(config, self), ok=None)
+        out = config.workdir(self.id) / "out"
         found = out / "sources"
-        if not found.is_dir() or not any(found.rglob("*.java")):
-            raise ToolError(f"no Java source was produced: {output.strip()[-200:]}")
+
+        def decompile(*flags: str):
+            def way(limit: float) -> str:
+                fresh(out)
+                try:
+                    text = proc.run([self.binary(), "--no-res", *flags, "-d", str(out), str(target.path)], limit, log(config, self), ok=None)
+                except ToolTimeout:
+                    # Files are written as they are finished, and a large part of an app beats another try at all of it.
+                    count = sum(1 for _ in found.rglob("*.java"))
+                    if count < 50 and not ("fallback" in flags and count):
+                        raise
+                    self.attempts.append(f"stopped at the time limit; the {count} source files finished by then were kept")
+                    return ""
+                if not found.is_dir() or not any(found.rglob("*.java")):
+                    raise ToolError(f"no Java source was produced: {text.strip()[-200:]}")
+                return text
+
+            return way
+
+        output = self.first_working(timeout, (
+            ("normal decompile", decompile()),
+            ("simple mode, fewer threads, damaged code kept", decompile("--decompilation-mode", "simple", "--show-bad-code", "-j", "2")),
+            ("fallback mode, one thread", decompile("--decompilation-mode", "fallback", "--no-debug-info", "-j", "1")),
+        ))
         # JADX exits with an error when any single method fails to decompile. The rest is still good.
         errors = re.search(r"finished with errors, count: (\d+)", output)
         return self.result(artifacts={"jadx_sources": str(found)},

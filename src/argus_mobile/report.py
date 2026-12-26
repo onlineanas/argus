@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import html
 import json
 import re
 from collections import Counter
@@ -10,19 +9,87 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, appfiles, identify, owasp, report_html, topics
+from .identify import Item
 from .manager import write_atomic
-from .model import SEVERITIES, PhaseResult, RunConfig, Target
+from .model import SEVERITIES, Finding, PhaseResult, RunConfig, Target
+from .redact import mask
+from .tools.common import locations
 
 NOTICE = ("Authorized testing only. Findings are leads for a person to confirm, not proof of a vulnerability. "
           "Secret matches in particular are candidates.")
+PREVIEW = {"manifest": "AndroidManifest.xml", "network_config": "Network security configuration", "info_plist": "Info.plist",
+           "entitlements": "Entitlements"}
+PREVIEW_LIMIT = 200_000
+TABLE_ROWS = 50
+
+
+def combine(findings: list[Finding], items: list[Item]) -> list[dict[str, Any]]:
+    """One entry per problem: the same secret, or the same known issue, as told by every tool that saw it."""
+    named = {i.ref: i for i in items if i.ref}
+    groups: dict[tuple[str, str], list[Finding]] = {}
+    for number, finding in enumerate(findings):
+        topic = topics.find(finding)
+        key = ("random", "") if finding.category == "other" else ("behaviour", "") if finding.id.startswith("quark-") else ("secret", finding.ref) if finding.ref else ("topic", topic.id) if topic else ("", str(number))
+        groups.setdefault(key, []).append(finding)
+    out = []
+    for (kind, key), group in groups.items():
+        # Argus's own checks look at the setting itself, so their word on severity goes before a tool's guess.
+        first = min(group, key=lambda f: (not f.id.startswith("CHECK_"), SEVERITIES.index(f.severity)))
+        entry = dict(vars(first))
+        entry["tools"] = list(dict.fromkeys(f.tool for f in group))
+        entry["interesting"] = any(f.interesting for f in group) and first.severity != "info"
+        places = [p for f in group for p in (f.location.split(", ") if f.location else [])]
+        if len(group) > 1:
+            entry["location"] = locations(places, 10)
+            entry["description"] = first.description or next((f.description for f in group if f.description), "")
+            entry["evidence"] = "; ".join(dict.fromkeys(f.evidence for f in group if f.evidence and f.id == first.id)) or next(
+                (f.evidence for f in group if f.evidence), "")
+            entry["sources"] = [{k: getattr(f, k) for k in ("tool", "id", "title", "severity", "evidence", "location", "description")}
+                                for f in group]
+        if kind == "behaviour" and len(group) > 1:
+            entry.update(title=f"Behaviours seen in the code ({len(group)})", id="quark", severity="info", location="",
+                         evidence="; ".join(dict.fromkeys(f.title for f in group)), sources=[])
+        elif kind == "random":
+            values = len({f.ref or f.evidence for f in group})
+            entry.update(title=f"Random looking strings ({values})", severity="info", interesting=False, owasp="",
+                         evidence=locations((f.evidence for f in group), 12), description="Text with no known format. Some of it may be keys. "
+                         "The extracted data lists every value.", impact="", category="other")
+        elif kind == "topic":
+            topic = next(t for t in topics.TOPICS if t.id == key)
+            entry.update(title=topic.title, description=entry["description"] or topic.impact, impact=topic.impact)
+        elif item := named.get(key):
+            label = item.service if item.service not in ("", "Unknown") else identify.CATEGORIES.get(item.category, "")
+            if item.category != "other":
+                entry.update(
+                    title=f"{item.provider + ': ' if item.provider else 'Hardcoded '}{label if item.provider else label[:1].lower() + label[1:]}"
+                          f"{f' ({item.name})' if item.name else ''}",
+                    severity=item.severity, impact=item.why, confidence=item.confidence,
+                    interesting=item.interesting, description="", location=locations(item.locations, 10))
+            entry["category"] = item.category
+        out.append(entry)
+    out.sort(key=lambda f: (SEVERITIES.index(f["severity"]), not f["interesting"], f["title"].lower()))
+    return out
+
+
+def extracted(phases: list[PhaseResult]) -> list[Item]:
+    return identify.merge([Item(**i) for p in phases for i in p.extracted])
 
 
 def build(target: Target | None, config: RunConfig, phases: list[PhaseResult], started: datetime,
           tools: dict[str, Any] | None = None, interrupted: bool = False) -> dict[str, Any]:
-    findings = [f for p in phases for f in p.findings]
-    findings.sort(key=lambda f: (SEVERITIES.index(f.severity), f.tool, f.id))
-    counts = Counter(f.severity for f in findings)
+    items = extracted(phases)
+    findings = combine([f for p in phases for f in p.findings], items)
+    counts = Counter(f["severity"] for f in findings)
+    labels = Counter(f["owasp"] for f in findings if f["owasp"] and f["severity"] != "info")
+    app, files = appfiles.load(config.run_dir) if target else ({}, {})
+    if app.get("icon"):
+        app["icon"] = _relative(app["icon"], config.run_dir)
+    paths = {**files, **{k: v for p in phases for k, v in p.artifacts.items()}}
+    previews = {}
+    for kind, path in files.items():
+        if kind in PREVIEW and (text := _read(path)):
+            previews[kind] = {"name": Path(path).name, "text": mask(text, config)}
     return {
         "run": {
             "id": config.run_dir.name,
@@ -35,13 +102,32 @@ def build(target: Target | None, config: RunConfig, phases: list[PhaseResult], s
             "backend_versions": {p.id: p.version for p in phases if p.version},
         },
         "target": target.to_dict() if target else {"type": "skipped_by_user"},
+        "app": app,
         "summary": {s: counts.get(s, 0) for s in SEVERITIES},
+        "owasp": [{"id": k, "name": v, "count": labels.get(k, 0)} for k, v in owasp.TOP10.items()],
         "statuses": dict(Counter(p.status.value for p in phases)),
         "facts": {k: v for p in phases for k, v in p.facts.items()},
-        "phases": [{**{k: v for k, v in p.to_dict().items() if k != "findings"}, "license": getattr((tools or {}).get(p.id), "license", ""),
+        "phases": [{**{k: v for k, v in p.to_dict().items() if k not in ("findings", "extracted")},
+                    "license": getattr((tools or {}).get(p.id), "license", ""),
                     "commercial": getattr((tools or {}).get(p.id), "commercial", False)} for p in phases],
-        "findings": [vars(f) for f in findings],
+        "findings": findings,
+        "categories": identify.listing(items),
+        "extracted": [i.to_dict() for i in items],
+        "files": {k: _relative(v, config.run_dir) for k, v in paths.items()},
+        "previews": previews,
     }
+
+
+def _relative(path: str, root: Path) -> str:
+    return str(Path(path).relative_to(root)) if Path(path).is_relative_to(root) else path
+
+
+def _read(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read(PREVIEW_LIMIT)
+    except OSError:
+        return ""
 
 
 def exit_code(data: dict[str, Any], fail_on: str = "high") -> int:
@@ -85,7 +171,7 @@ def markdown(data: dict[str, Any]) -> str:
     else:
         rows = [("File", Path(target["path"]).name), ("Type", target["type"].upper()), ("App ID", target["app_id"]),
                 ("Version", target["version"]), ("Size", f"{target['size_bytes']:,} bytes"),
-                ("SHA-256", target["sha256"])]
+                ("MD5", target["md5"]), ("SHA-1", data["app"].get("sha1", "")), ("SHA-256", target["sha256"])]
         out += ["| | |", "|---|---|", *(f"| {k} | {_cell(v)} |" for k, v in rows), ""]
     out += ["## Summary", "", "| " + " | ".join(s.capitalize() for s in SEVERITIES) + " |", "|---" * 5 + "|",
             "| " + " | ".join(str(summary[s]) for s in SEVERITIES) + " |", ""]
@@ -95,13 +181,30 @@ def markdown(data: dict[str, Any]) -> str:
             f"Authorization confirmed: {'yes' if run['authorization_confirmed'] else 'no'}. "
             f"Dynamic analysis: {'on' if run['dynamic'] else 'off'}. "
             f"Outside services: {'off' if run['offline'] else 'allowed'}.", ""]
-    out += ["## Phases", "", "| Phase | Status | Time | Findings | Version | Reason |", "|---|---|---|---|---|---|"]
-    out += [f"| {_cell(p['name'])} | {p['status']} | {p['duration_s']}s | {p['findings_count']} | "
-            f"{_cell(_version(p))} | {_cell(_reason(p))} |" for p in data["phases"]]
-    out.append("")
-    if data["facts"]:
-        out += ["## About the app", "", "| | |", "|---|---|",
-                *(f"| {_cell(k)} | {_cell(v)} |" for k, v in data["facts"].items()), ""]
+    if any(r["count"] for r in data["owasp"]):
+        out += ["### OWASP Mobile Top 10 (2024)", "", "| | Risk | Findings |", "|---|---|---|",
+                *(f"| {r['id']} | {_cell(r['name'])} | {r['count']} |" for r in data["owasp"]), ""]
+    if data["app"] or data["facts"]:
+        app, signing = data["app"], data["app"].get("signing") or {}
+        cert = next(iter(signing.get("certificates") or []), {})
+        rows = [("Name", app.get("name")), ("Build", app.get("build")), ("Oldest system", app.get("min_os")), ("Built for", app.get("target_os")),
+                ("Starts with", app.get("main")), ("Permissions", ", ".join(p["name"] for p in app.get("permissions") or [])),
+                ("Signature schemes", ", ".join(signing.get("schemes") or [])), ("Certificate", cert.get("subject")),
+                ("Certificate SHA-256", cert.get("sha256")), *data["facts"].items()]
+        out += ["## App details", "", "| | |", "|---|---|", *(f"| {_cell(k)} | {_cell(v)} |" for k, v in rows if v not in (None, "")), ""]
+    if data["categories"]:
+        out += ["## Extracted data", ""]
+        for category in data["categories"]:
+            rows = [i for i in data["extracted"] if i["category"] == category["id"]]
+            out += [f"### {category['name']} ({category['count']})", "", "| Value | What it is | Where |", "|---|---|---|"]
+            for i in rows[:TABLE_ROWS]:
+                what = " ".join(filter(None, (i["provider"], i["service"], f"stored as {i['name']}" if i["name"] else "")))
+                sure = f" ({'best guess' if i['confidence'] == 'guess' else i['confidence']})" if what else ""
+                out.append(f"| {_cell(i['value'][:200])} | {_cell(what + sure)}{'. ' if what and i['why'] else ''}{_cell(i['why'])} "
+                           f"| {_cell(locations(i['locations'], 3))} |")
+            if len(rows) > TABLE_ROWS:
+                out += ["", f"{len(rows) - TABLE_ROWS} more are in report.json."]
+            out.append("")
     out += ["## Findings", ""]
     if not data["findings"]:
         out += ["No findings.", ""]
@@ -111,18 +214,22 @@ def markdown(data: dict[str, Any]) -> str:
             continue
         out += [f"### {severity.capitalize()} ({len(group)})", ""]
         for f in group:
-            out += [f"#### {_cell(f['title'])}", "", f"- Source: {_cell(f['tool'])} (`{f['id']}`)"]
+            out += [f"#### {_cell(f['title'])}", "", f"- Source: {_cell(', '.join(f['tools']))} (`{f['id']}`)"]
+            if text := f.get("impact") or f["description"]:
+                out.append(f"- What it means: {_cell(text[:1500])}")
             if f["location"]:
                 out.append(f"- Location: {_code(f['location'], 400)}")
             if f["evidence"]:
                 out.append(f"- Evidence: {_code(f['evidence'])}")
-            if refs := " · ".join(x for x in (f["masvs"], f["cwe"]) if x):
+            if refs := " · ".join(x for x in (owasp.name(f["owasp"]), f["masvs"], f["cwe"]) if x):
                 out.append(f"- References: {_cell(refs)}")
-            if f["description"]:
-                out.append(f"- Detail: {_cell(f['description'][:1500])}")
             if f["recommendation"]:
                 out.append(f"- Fix: {_cell(f['recommendation'])}")
             out.append("")
+    out += ["## Phases", "", "| Phase | Status | Time | Findings | Version | Notes |", "|---|---|---|---|---|---|"]
+    out += [f"| {_cell(p['name'])} | {p['status']} | {p['duration_s']}s | {p['findings_count']} | "
+            f"{_cell(_version(p))} | {_cell('; '.join(filter(None, (_reason(p), *p['attempts']))))} |" for p in data["phases"]]
+    out.append("")
     if run["backend_versions"]:
         out += ["## Tool versions", "", "| Tool | Version | License |", "|---|---|---|"]
         out += [f"| {_cell(p['name'])} | {_cell(_version(p))} | {_cell(p['license'])}"
@@ -133,88 +240,6 @@ def markdown(data: dict[str, Any]) -> str:
         out += ["## Raw output", "", "Tool output is not redacted. Treat this folder as confidential.", "",
                 *(f"- {_cell(n)}: {_code(p, 400)}" for n, p in artifacts), ""]
     return "\n".join(out)
-
-
-# -- HTML ---------------------------------------------------------------------------------------------
-
-_CSS = """
-:root{--bg:#fff;--fg:#1c2430;--mute:#5d6877;--line:#dde2e8;--card:#f6f8fa;--critical:#a3123a;--high:#c2410c;
---medium:#946200;--low:#1d6fa5;--info:#5d6877;--ok:#1a7f4b}
-@media(prefers-color-scheme:dark){:root{--bg:#12161c;--fg:#e4e9ef;--mute:#9aa6b4;--line:#2c343f;--card:#1a2028;
---critical:#ff7a98;--high:#ff9a62;--medium:#e6b84d;--low:#6fbdf0;--info:#9aa6b4;--ok:#5fd394}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
-main{max-width:1100px;margin:0 auto;padding:32px 20px 64px}h1{font-size:26px;margin:0 0 4px}
-h2{font-size:19px;margin:36px 0 12px}.mute{color:var(--mute)}.scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px;
-border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}
-td.k{color:var(--mute);width:190px}td{overflow-wrap:anywhere}td.n{white-space:nowrap}
-.counts{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.counts label{border:1px solid var(--line);
-border-radius:8px;padding:12px;cursor:pointer;background:var(--card)}.counts b{display:block;font-size:26px;line-height:1.1}
-.counts input{accent-color:currentColor;margin:0 4px 0 0}
-.critical{color:var(--critical)}.high{color:var(--high)}.medium{color:var(--medium)}.low{color:var(--low)}
-.info{color:var(--info)}.SUCCESS{color:var(--ok)}.FAILED,.TIMEOUT{color:var(--high)}.SKIPPED,.DISABLED{color:var(--mute)}
-details{border:1px solid var(--line);border-radius:8px;margin:8px 0;background:var(--card)}
-summary{padding:10px 14px;cursor:pointer;font-weight:600}summary .mute{font-weight:400}
-.body{padding:0 14px 12px}.body p{margin:6px 0}code{font:13px/1.45 ui-monospace,monospace;overflow-wrap:anywhere}
-.notice{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:18px 0}
-#q{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;margin:0 0 10px}
-@media(max-width:640px){.counts{grid-template-columns:repeat(2,1fr)}}
-"""
-_JS = """
-const q=document.getElementById('q'),boxes=[...document.querySelectorAll('.counts input')];
-function apply(){const on=new Set(boxes.filter(b=>b.checked).map(b=>b.value)),t=q.value.toLowerCase();
-document.querySelectorAll('details[data-s]').forEach(d=>{d.hidden=!on.has(d.dataset.s)||!d.textContent.toLowerCase().includes(t)})}
-q.addEventListener('input',apply);boxes.forEach(b=>b.addEventListener('change',apply));
-"""
-
-
-def html_report(data: dict[str, Any]) -> str:
-    def e(value: Any) -> str:
-        return html.escape(str(value if value is not None else ""), quote=True)
-
-    target, run = data["target"], data["run"]
-    title = target.get("app_id") or "no target"
-    rows = [("File", Path(target["path"]).name), ("Type", target["type"].upper()), ("Version", target["version"]),
-            ("Size", f"{target['size_bytes']:,} bytes"), ("SHA-256", target["sha256"])] if "path" in target else []
-    rows += [("Started", run["started_at"]), ("Finished", run["finished_at"]),
-             ("Authorization confirmed", "yes" if run["authorization_confirmed"] else "no"),
-             ("Dynamic analysis", "on" if run["dynamic"] else "off"),
-             ("Outside services", "off" if run["offline"] else "allowed"), *data["facts"].items()]
-    counts = "".join(
-        f'<label class="{s}"><b>{data["summary"][s]}</b><input type="checkbox" value="{s}" checked>{s.capitalize()}</label>'
-        for s in SEVERITIES)
-    phases = "".join(
-        f'<tr><td>{e(p["name"])}</td><td class="n {p["status"]}">{p["status"]}</td><td class="n">{p["duration_s"]}s</td>'
-        f'<td>{p["findings_count"]}</td><td class="n">{e(_version(p))}</td><td>{e(_reason(p))}</td></tr>'
-        for p in data["phases"])
-    items = []
-    for f in data["findings"]:
-        body = [f"<p>{e(f['description'][:3000])}</p>" if f["description"] else ""]
-        for label, key in (("Location", "location"), ("Evidence", "evidence")):
-            if f[key]:
-                body.append(f"<p><span class=mute>{label}</span><br><code>{e(f[key][:3000])}</code></p>")
-        if refs := " · ".join(x for x in (f["masvs"], f["cwe"], f["id"]) if x):
-            body.append(f"<p class=mute>{e(refs)}</p>")
-        if f["recommendation"]:
-            body.append(f"<p><b>Fix:</b> {e(f['recommendation'])}</p>")
-        items.append(
-            f'<details data-s="{f["severity"]}"{" open" if f["severity"] == "critical" else ""}><summary>'
-            f'<span class="{f["severity"]}">{f["severity"].capitalize()}</span> {e(f["title"])} '
-            f'<span class=mute>{e(f["tool"])}</span></summary><div class=body>{"".join(body)}</div></details>')
-    stopped = '<p class="notice high">This run was interrupted. Only finished phases are covered.</p>' if run["interrupted"] else ""
-    return (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'\">"
-        f"<title>Argus report: {e(title)}</title><style>{_CSS}</style></head><body><main>"
-        f"<h1>{e(title)}</h1><div class=mute>Argus mobile security report</div>"
-        f"<p class=notice>{e(NOTICE)}</p>{stopped}<div class=counts>{counts}</div>"
-        f"<h2>Findings</h2><input id=q type=search placeholder='Filter findings' aria-label='Filter findings'>"
-        f"{''.join(items) or '<p>No findings.</p>'}"
-        "<h2>Phases</h2><div class=scroll><table><tr><th>Phase<th>Status<th>Time<th>Findings<th>Version<th>Reason</tr>"
-        f"{phases}</table></div><h2>About this run</h2><table>"
-        f"{''.join(f'<tr><td class=k>{e(k)}</td><td>{e(v)}</td></tr>' for k, v in rows)}</table>"
-        f"</main><script>{_JS}</script></body></html>")
 
 
 # -- SARIF --------------------------------------------------------------------------------------------
@@ -229,7 +254,7 @@ def sarif(data: dict[str, Any]) -> dict[str, Any]:
         rule_id = f["id"] if f["id"].startswith("CHECK_") else f"{f['tool']}/{f['id']}"
         rules.setdefault(rule_id, {
             "id": rule_id, "shortDescription": {"text": f["title"]},
-            "properties": {"security-severity": scores[f["severity"]], "masvs": f["masvs"], "tags": ["security"]},
+            "properties": {"security-severity": scores[f["severity"]], "masvs": f["masvs"], "owasp": f["owasp"], "tags": ["security"]},
         })
         first = f["location"].split(", ")[0]
         match = re.fullmatch(r"(.+?)(?::(\d+))?", first) if first else None
@@ -253,7 +278,7 @@ def sarif(data: dict[str, Any]) -> dict[str, Any]:
 
 def write(data: dict[str, Any], run_dir: Path, formats: list[str]) -> list[Path]:
     """Markdown is always written; the others are optional."""
-    texts = {"md": lambda: markdown(data), "html": lambda: html_report(data),
+    texts = {"md": lambda: markdown(data), "html": lambda: report_html.render(data, run_dir, NOTICE),
              "json": lambda: json.dumps(data, indent=2, ensure_ascii=False),
              "sarif": lambda: json.dumps(sarif(data), indent=2)}
     paths = []

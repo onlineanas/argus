@@ -153,8 +153,12 @@ class Deadline:
         self._end = time.monotonic() + seconds
 
     @property
+    def remaining(self) -> float:
+        return self._end - time.monotonic()
+
+    @property
     def left(self) -> float:
-        left = self._end - time.monotonic()
+        left = self.remaining
         if left <= 0:
             raise ToolTimeout("the phase used up its time")
         return left

@@ -17,11 +17,12 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, archive, cli, devices, proc, settings, updates, wizard
-from .model import SEVERITIES, RunConfig, Target
+from . import __version__, archive, cli, devices, identify, owasp, proc, report, settings, updates, wizard
+from .model import SEVERITIES, PhaseResult, RunConfig, Target
 from .tools import registry
 from .tools.base import Tool
-from .ui import SEVERITY_COLOUR, ask_secret, bad, good, info, paint, say, warn
+from .tools.common import locations
+from .ui import SEVERITY_COLOUR, ask_secret, bad, good, info, mark, paint, say, warn
 
 EYE = r"""
                  .-=========-.
@@ -43,6 +44,7 @@ TIPS = (
     "Not sure what to set? Type wizard and Argus asks you step by step",
     "Turn slow phases on with enable ghidra, and off again with disable ghidra",
     "Read the worst results first with findings high",
+    "See the passwords, keys and addresses found in the app with loot",
     "Put commands in a file and replay them with argus console -r file",
     "Press Tab to complete commands, options, phases and file names",
     "Nothing leaves your computer until you set ONLINE yes",
@@ -530,7 +532,7 @@ class Console(cmd.Cmd):
         say(f"\n{text}\n{'=' * len(text)}\n")
 
     def do_show(self, arg: str) -> None:
-        """show options | phases | advanced | keys | findings | report: list things. show alone shows the options."""
+        """show options | phases | advanced | keys | findings | loot | report: list things. show alone shows the options."""
         what, _, rest = (arg.strip().lower() or "options").partition(" ")
         if what in ("options", "keys"):
             self.show_options(what == "keys")
@@ -540,10 +542,12 @@ class Console(cmd.Cmd):
             self.table([t for t in self.tools if t.opt_in], "Advanced phases")
         elif what == "findings":
             self.do_findings(rest)
+        elif what == "loot":
+            self.do_loot(rest)
         elif what in ("report", "reports"):
             self.do_report("")
         else:
-            raise cli.UsageError("show can list options, phases, advanced, keys, findings and report")
+            raise cli.UsageError("show can list options, phases, advanced, keys, findings, loot and report")
 
     def show_options(self, keys: bool) -> None:
         self.heading("API keys" if keys else f"Options{f' for {self.module.name}' if self.module else ''}")
@@ -567,6 +571,43 @@ class Console(cmd.Cmd):
         except (OSError, ValueError) as exc:
             raise cli.UsageError(f"{self.run_dir} has no readable results: {exc}") from exc
 
+    def results(self) -> tuple[list[dict], list[identify.Item]]:
+        """The findings and extracted values of the last run, put together as the report does it."""
+        phases = [PhaseResult.from_dict(p) for p in self.state()["phases"]]
+        items = report.extracted(phases)
+        return report.combine([f for p in phases for f in p.findings], items), items
+
+    def do_loot(self, arg: str) -> None:
+        """loot [category] [words]: passwords, keys, tokens, names, addresses and other values taken from the app.
+
+        loot alone counts them. loot api-key lists one category, loot all lists everything, and loot all maps searches.
+        """
+        items = self.results()[1]
+        if not items:
+            return info("Nothing was extracted. The phases secrets and extract collect these values.")
+        wanted, _, words = arg.strip().lower().partition(" ")
+        if not wanted:
+            self.heading("Extracted data")
+            for c in identify.listing(items):
+                first = sum(i.interesting for i in items if i.category == c["id"])
+                say(f"   {c['id']:<17}{c['count']:>5}  {c['name']}{f' ({first} worth a look first)' if first else ''}")
+            return say("\n   List one with: loot <category>\n")
+        if wanted != "all" and wanted not in identify.CATEGORIES:
+            raise cli.UsageError(f"there is no category {wanted}. Choose from: all, {', '.join(identify.CATEGORIES)}")
+        shown = [i for i in items if wanted in ("all", i.category) and words in " ".join(
+            (i.value, i.name, i.provider, i.service, *i.locations)).lower()]
+        for category, name in identify.CATEGORIES.items():
+            group = [i for i in shown if i.category == category]
+            if group:
+                self.heading(f"{name} ({len(group)})")
+            for i in group:
+                about = " ".join(filter(None, (i.provider, i.service, f"stored as {i.name}" if i.name else "")))
+                say(f"   {mark('good') if i.interesting else '   '} {clean(i.value)[:110]}")
+                for line in (f"{clean(about)} ({i.confidence})" if about else "", clean(locations(i.locations, 3)), i.why):
+                    if line:
+                        say(f"         {paint(line, 'dim')}")
+        return info("Nothing matches.") if not shown else say()
+
     def do_findings(self, arg: str) -> None:
         """findings [severity] [phase] [number]: the results of the last run, worst first.
 
@@ -580,15 +621,14 @@ class Console(cmd.Cmd):
                 number = int(word)
             else:
                 only = self.find(word).id
-        found = [f for p in self.state()["phases"] for f in p["findings"]]
-        found.sort(key=lambda f: SEVERITIES.index(f["severity"]))
+        found = self.results()[0]
         numbered = list(enumerate(found, 1))
         if number:
             if number > len(found):
                 raise cli.UsageError(f"there are {len(found)} findings")
             return self.one_finding(numbered[number - 1][1])
         chosen = [(n, f) for n, f in numbered
-                  if SEVERITIES.index(f["severity"]) <= SEVERITIES.index(level) and only in (None, f["tool"])]
+                  if SEVERITIES.index(f["severity"]) <= SEVERITIES.index(level) and (only is None or only in f["tools"])]
         if not chosen:
             info("No findings match.")
             return None
@@ -605,10 +645,11 @@ class Console(cmd.Cmd):
     @staticmethod
     def one_finding(f: dict) -> None:
         say(f"\n   {paint(f['severity'].upper(), SEVERITY_COLOUR[f['severity']])}  {clean(f['title'])}\n")
-        for label, key in (("Phase", "tool"), ("Where", "location"), ("Evidence", "evidence"), ("Details", "description"),
-                           ("MASVS", "masvs"), ("CWE", "cwe"), ("Fix", "recommendation")):
-            if f.get(key):
-                say(f"{label:>12}: {clean(f[key])}")
+        for label, text in (("Phases", ", ".join(f["tools"])), ("Meaning", f.get("impact")), ("Details", f["description"]), ("Where", f["location"]),
+                            ("Evidence", f["evidence"]), ("Fix", f["recommendation"]), ("OWASP", owasp.name(f["owasp"])),
+                            ("MASVS", f["masvs"]), ("CWE", f["cwe"])):
+            if text:
+                say(f"{label:>12}: {clean(text)}")
         say()
 
     def do_report(self, _arg: str) -> None:
@@ -794,7 +835,7 @@ class Console(cmd.Cmd):
             return
         for title, names in (
             ("Scanning", "set unset get save check run wizard"), ("Phases", "show search use back info enable disable"),
-            ("Results", "findings report load"), ("Tools and devices", "install update versions doctor device mobsf patch"),
+            ("Results", "findings loot report load"), ("Tools and devices", "install update versions doctor device mobsf patch"),
             ("Console", "help banner resource version clear exit"),
         ):
             self.heading(title)
@@ -817,10 +858,13 @@ class Console(cmd.Cmd):
     complete_info = complete_enable = complete_disable = complete_use
 
     def complete_show(self, text: str, *_ignored) -> list[str]:
-        return [w for w in ("options", "phases", "advanced", "keys", "findings", "report") if w.startswith(text.lower())]
+        return [w for w in ("options", "phases", "advanced", "keys", "findings", "loot", "report") if w.startswith(text.lower())]
 
     def complete_findings(self, text: str, *_ignored) -> list[str]:
         return [w for w in (*SEVERITIES, *self.by_id) if w.startswith(text.lower())]
+
+    def complete_loot(self, text: str, *_ignored) -> list[str]:
+        return [c for c in ("all", *identify.CATEGORIES) if c.startswith(text.lower())]
 
     def complete_unset(self, text: str, *_ignored) -> list[str]:
         return [n for n in self.options if n.startswith(text.upper())]

@@ -12,7 +12,7 @@ _POOL, _XML, _START_NS, _END_NS, _START, _END, _CDATA, _RESMAP = (
 )
 # Attribute names are looked up by resource id first: obfuscators blank the string but cannot change the id.
 _RES_NAMES = {
-    0x01010001: "label", 0x01010003: "name", 0x01010006: "permission", 0x01010007: "readPermission",
+    0x01010001: "label", 0x01010002: "icon", 0x01010003: "name", 0x01010006: "permission", 0x01010007: "readPermission",
     0x01010008: "writePermission", 0x01010009: "protectionLevel", 0x0101000F: "debuggable",
     0x01010010: "exported", 0x01010018: "authorities", 0x0101001B: "grantUriPermissions",
     0x01010027: "scheme", 0x01010028: "host", 0x01010202: "targetActivity", 0x0101020C: "minSdkVersion",

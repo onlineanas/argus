@@ -67,6 +67,27 @@ RULES = (
     _rule("anthropic-key", "Anthropic API key", "critical", "sk-ant-", r"sk-ant-[A-Za-z0-9_-]{32,}"),
     _rule("azure-storage-key", "Azure storage account key", "critical", "accountkey=", r"AccountKey=[A-Za-z0-9+/]{86}=="),
     _rule("telegram-token", "Telegram bot token", "high", ":aa", r"(?<![0-9A-Za-z])[0-9]{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])"),
+    _rule("aws-cognito-pool", "AWS Cognito identity pool", "info", "-",
+          r"(?<![a-z0-9-])[a-z]{2}-[a-z]+-\d:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"),
+    _rule("google-oauth-client", "Google OAuth client ID", "info", "apps.googleusercontent.com",
+          r"[0-9]{6,}-[a-z0-9]{32}\.apps\.googleusercontent\.com"),
+    _rule("google-oauth-token", "Google OAuth access token", "high", "ya29.", r"ya29\.[A-Za-z0-9_-]{30,}"),
+    _rule("discord-webhook", "Discord webhook", "high", "/api/webhooks/",
+          r"https://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]{30,}"),
+    _rule("stripe-publishable-key", "Stripe publishable key", "info", "pk_live_", r"pk_live_[A-Za-z0-9]{20,}"),
+    _rule("square-token", "Square access token", "critical", "sq0", r"sq0(?:atp|csp)-[A-Za-z0-9_-]{22,43}"),
+    _rule("braintree-token", "Braintree production token", "critical", "access_token$production$",
+          r"access_token\$production\$[0-9a-z]{16}\$[0-9a-f]{32}"),
+    _rule("razorpay-key", "Razorpay live key ID", "info", "rzp_live_", r"rzp_live_[A-Za-z0-9]{14,}"),
+    _rule("mailchimp-key", "Mailchimp API key", "high", "-us", r"(?<![0-9a-f])[0-9a-f]{32}-us\d{1,2}(?!\w)"),
+    _rule("huggingface-token", "Hugging Face token", "high", "hf_", r"(?<!\w)hf_[A-Za-z0-9]{34}(?!\w)"),
+    _rule("mapbox-secret", "Mapbox secret token", "high", "sk.ey", r"(?<!\w)sk\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{16,}"),
+    _rule("mapbox-public", "Mapbox public token", "low", "pk.ey", r"(?<!\w)pk\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{16,}"),
+    _rule("npm-token", "npm access token", "critical", "npm_", r"(?<!\w)npm_[A-Za-z0-9]{36}(?!\w)"),
+    _rule("shopify-token", "Shopify access token", "critical", "shp", r"(?<!\w)shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}(?!\w)"),
+    _rule("digitalocean-token", "DigitalOcean token", "critical", "do", r"(?<!\w)do[por]_v1_[0-9a-f]{64}(?!\w)"),
+    _rule("newrelic-key", "New Relic user key", "high", "nrak-", r"NRAK-[A-Z0-9]{27}"),
+    _rule("sentry-dsn", "Sentry address", "info", "sentry", r"https://[0-9a-f]{32}@[a-z0-9.-]*sentry[a-z0-9.-]*/\d+"),
     _rule("jwt", "JSON Web Token", "medium", "eyj", r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}"),
     _rule("basic-auth-url", "Credentials inside a URL", "high", "://",
           r"\b(?:https?|ftp|mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis|amqp)://[^\s/:@'\"<>\x00-\x1f{}$%]{1,64}:[^\s/:@'\"<>\x00-\x1f{}$]{3,64}@[A-Za-z0-9.-]+"),
@@ -74,6 +95,8 @@ RULES = (
           r"(?i)(?:api[_-]?key|api[_-]?secret|client[_-]?secret|access[_-]?token|auth[_-]?token|secret[_-]?key|passw(?:or)?d)"
           r"[\"']?(?:\s*[:=]\s*|\s*,\s*|>)[\"']?([A-Za-z0-9_\-/+=.!@#$^&*]{8,120})[\"'<\s;]"),
 )
+# Meant to be in the app, so there is nothing to hide in the report.
+PUBLIC = {"firebase-url", "sentry-dsn", "google-oauth-client", "aws-cognito-pool"}
 _CREDENTIAL_HINTS = (b"key", b"secret", b"token", b"passw")
 _TOKEN = re.compile(rb"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{32,120}={0,2}(?![A-Za-z0-9+/=_-])")
 _PLACEHOLDER = re.compile(rb"(?i)example|changeme|placeholder|your[_-]|xxxx|\*\*\*|0123456789|abcdefgh|<|\$\{|@string")
@@ -239,7 +262,7 @@ class Secrets(Tool):
                         continue
                 seen[value] = Finding(
                     f"CHECK_SECRET_SWEEP:{rule_id}", f"{title} (candidate)", severity, evidence=value, location=where,
-                    masvs="MASVS-STORAGE-1", cwe="CWE-798", secret=rule_id != "firebase-url",
+                    masvs="MASVS-STORAGE-1", cwe="CWE-798", secret=rule_id not in PUBLIC,
                     recommendation="Confirm by hand. If it is real, revoke it and keep it on a server.",
                 )
         if entropic > ENTROPY_LIMIT:

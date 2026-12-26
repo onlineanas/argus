@@ -36,7 +36,7 @@ def test_apktool(fake, run, apk):
     assert run(static.Apktool, apk).artifacts["apktool"].endswith("apktool/decoded")
     fake("apktool", "print('brut.common.BrutException: bad'); sys.exit(1)")
     result = run(static.Apktool, apk)
-    assert result.status is Status.FAILED and "BrutException" in result.reason
+    assert result.status is Status.SUCCESS and "BrutException" in result.attempts[0]
 
 
 JADX = """

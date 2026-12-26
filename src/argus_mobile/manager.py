@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
-from . import proc
+from . import appfiles, proc
 from .model import PhaseResult, PhaseSkipped, RunConfig, Skip, Status, Target, ToolTimeout
 from .redact import scrub
 from .tools.base import Tool
@@ -66,11 +66,13 @@ class PhaseManager:
         self.on_event = on_event or (lambda *_: None)
         self.done: dict[str, PhaseResult] = {}
         self.interrupted = False
+        self.started: set[str] = set()
+        self.running: dict | None = None
 
     # -- which phases run -------------------------------------------------------------------------
 
-    def gate(self, tool: Tool) -> PhaseResult | None:
-        """Return the finished result of a phase that must not start, or None if it may."""
+    def refuse(self, tool: Tool) -> PhaseResult | None:
+        """Return the finished result of a phase that the choices made or this computer rule out."""
 
         def skip(code: Skip, reason: str, status: Status = Status.SKIPPED) -> PhaseResult:
             return PhaseResult(tool.id, tool.name, status, reason=reason, code=code.value)
@@ -101,10 +103,16 @@ class PhaseManager:
         if not tool.is_installed():
             missing = " or ".join(tool.binaries) or tool.name
             return skip(Skip.TOOL_MISSING, f"{missing} is not installed; install it with: {tool.install_hint()}")
+        return None
+
+    def gate(self, tool: Tool) -> PhaseResult | None:
+        """Return the finished result of a phase that must not start, or None if it may."""
+        if refused := self.refuse(tool):
+            return refused
         try:
-            tool.precheck(self.target, cfg)
+            tool.precheck(self.target, self.config)
         except PhaseSkipped as exc:
-            return skip(exc.code, exc.reason)
+            return PhaseResult(tool.id, tool.name, Status.SKIPPED, reason=exc.reason, code=exc.code.value)
         return None
 
     # -- running them -----------------------------------------------------------------------------
@@ -112,6 +120,8 @@ class PhaseManager:
     def run_phase(self, tool: Tool) -> PhaseResult:
         limit = self.config.timeout_for(tool.id, tool.timeout)
         start = time.monotonic()
+        tool.attempts = []
+        tool.on_step = lambda text: self.step(tool, text)
 
         def ended(status: Status, reason: str, code: str | None = None) -> PhaseResult:
             return PhaseResult(tool.id, tool.name, status, reason=reason, code=code)
@@ -120,6 +130,9 @@ class PhaseManager:
             with backstop(limit + self.grace):
                 result = self.gate(tool)
                 if result is None:
+                    self.started.add(tool.id)
+                    self.running = {"id": tool.id, "name": tool.name, "started_at": time.time(), "limit_s": limit, "step": ""}
+                    self.progress()
                     self.on_event("start", tool, None)
                     start = time.monotonic()
                     result = tool.run(self.target, self.config, limit)
@@ -132,6 +145,8 @@ class PhaseManager:
             result = ended(Status.FAILED, f"{type(exc).__name__}: {exc}"[:600])
         finally:
             proc.kill_active()
+            self.running = None
+        result.attempts = list(tool.attempts)
         if result.status in (Status.SKIPPED, Status.DISABLED):
             result.duration_s = 0.0
         else:
@@ -140,9 +155,33 @@ class PhaseManager:
             finding.tool = finding.tool or tool.id
         return scrub(result, self.config)
 
+    def step(self, tool: Tool, text: str) -> None:
+        if self.running:
+            self.running["step"] = text
+            self.progress()
+        self.on_event("step", tool, PhaseResult(tool.id, tool.name, reason=text, attempts=list(tool.attempts)))
+
+    @property
+    def plan(self) -> list[Tool]:
+        """The phases that will run, as far as that is known before they start."""
+        return [t for t in self.tools if t.id in self.started or self.refuse(t) is None]
+
+    def counts(self) -> tuple[int, int]:
+        """How many of the planned phases are finished, and how many there are."""
+        plan = self.plan
+        return sum(t.id in self.done for t in plan), len(plan)
+
+    def progress(self, finished: bool = False) -> None:
+        """Write progress.json, which other programs can read while the scan runs."""
+        done, total = self.counts()
+        write_atomic(self.config.run_dir / "progress.json", json.dumps({
+            "done": done, "total": total, "percent": 100 if finished or not total else done * 100 // total,
+            "running": self.running, "finished": finished, "order": [{"id": t.id, "name": t.name} for t in self.tools]}))
+
     def run(self) -> list[PhaseResult]:
         if not self.config.authorized:
             raise AuthorizationRequired("authorization to test this application was not confirmed")
+        appfiles.save(self.target, self.config)
         for tool in self.tools:
             if tool.id in self.done:
                 self.config.artifacts.update(self.done[tool.id].artifacts)
@@ -158,7 +197,9 @@ class PhaseManager:
             self.config.artifacts.update(result.artifacts)
             self.done[tool.id] = result
             self.save()
+            self.progress()
             self.on_event("end", tool, result)
+        self.progress(finished=not self.interrupted)
         return self.results()
 
     def results(self) -> list[PhaseResult]:

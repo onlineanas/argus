@@ -52,8 +52,17 @@ class Mobsf(Tool):
     def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
         api = self.service(config, timeout)
         name = "target.apk" if target.platform == "android" else "target.ipa"
-        file_hash = {"hash": api.call("POST", "/api/v1/upload", upload=("file", target.path, name))["hash"]}
-        api.call("POST", "/api/v1/scan", form=file_hash)
+
+        def scan(**extra: str):
+            def way(limit: float) -> dict[str, str]:
+                server = self.service(config, limit)
+                found = {"hash": server.call("POST", "/api/v1/upload", upload=("file", target.path, name))["hash"]}
+                server.call("POST", "/api/v1/scan", form={**found, **extra})
+                return found
+
+            return way
+
+        file_hash = self.first_working(timeout, (("upload and scan", scan()), ("scan again from the start", scan(re_scan="1"))))
         report = api.call("POST", "/api/v1/report_json", form=file_hash)
         score = api.call("POST", "/api/v1/scorecard", form=file_hash)
         work = config.workdir(self.id)

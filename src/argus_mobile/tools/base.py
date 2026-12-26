@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import re
-from typing import ClassVar
+from collections.abc import Callable, Sequence
+from typing import ClassVar, TypeVar
 
 from .. import proc
-from ..model import PhaseResult, RunConfig, Target
+from ..model import PhaseResult, RunConfig, Target, ToolError, ToolTimeout
+
+T = TypeVar("T")
+FIRST_SHARE = 0.6  # of the time left, for each attempt that still has another one behind it
+ENOUGH = 5  # seconds below which another attempt is pointless
 
 
 class Tool:
@@ -28,6 +33,34 @@ class Tool:
     opt_in: ClassVar[bool] = False
     needs: ClassVar[tuple[str, ...]] = ()  # phases whose output it reads; `use` in the console runs them first
     hint: ClassVar[str] = ""
+
+    def __init__(self) -> None:
+        self.attempts: list[str] = []
+        self.on_step: Callable[[str], None] = lambda _text: None
+
+    def step(self, text: str) -> None:
+        """Tell whoever watches the scan what this phase is doing."""
+        self.on_step(text)
+
+    def first_working(self, timeout: float, ways: Sequence[tuple[str, Callable[[float], T]]]) -> T:
+        """Try each way in turn within one time limit, and keep a record of what went wrong."""
+        clock = proc.Deadline(timeout)
+        for number, (label, way) in enumerate(ways):
+            last = number == len(ways) - 1
+            left = clock.left
+            if number:
+                self.step(f"trying again: {label}")
+            try:
+                value = way(left if last else left * FIRST_SHARE)
+            except (ToolError, ToolTimeout) as exc:
+                self.attempts.append(f"{label}: {exc}"[:400])
+                if last or clock.remaining < ENOUGH:
+                    raise
+                continue
+            if number:
+                self.attempts.append(f"{label}: worked")
+            return value
+        raise ToolError("there was nothing to try")
 
     def binary(self) -> str | None:
         return proc.which(*self.binaries)

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from argus_mobile import archive, report
+from argus_mobile import archive, report, report_html
 from argus_mobile.model import Finding, PhaseResult, RunConfig, Status
 
 HOSTILE = "<script>alert(1)</script> | `x` \x1b[31m [a](javascript:1)"
@@ -37,7 +37,7 @@ def test_every_phase_once_with_a_reason_in_every_format(data, tmp_path):
 
 
 def test_hostile_text_is_inert(data):
-    page, text = report.html_report(data), report.markdown(data)
+    page, text = report_html.render(data), report.markdown(data)
     assert "<script>alert" not in page and "&lt;script&gt;alert" in page
     assert "\x1b" not in text and "\\<script\\>" in text and "\\[a\\](javascript" in text
 
@@ -67,4 +67,4 @@ def test_exit_codes(severity, fail_on, code):
 def test_no_target(tmp_path):
     data = report.build(None, RunConfig(run_dir=tmp_path), [], datetime.now(timezone.utc))
     assert "No target was analyzed" in report.markdown(data)
-    assert data["target"]["type"] == "skipped_by_user" and "no target" in report.html_report(data)
+    assert data["target"]["type"] == "skipped_by_user" and "No target" in report_html.render(data)
