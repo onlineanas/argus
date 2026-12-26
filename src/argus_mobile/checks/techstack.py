@@ -39,6 +39,7 @@ class TechStack(Tool):
     def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
         with zipfile.ZipFile(target.path) as zf:
             names = zf.namelist()
+            artifacts: dict[str, str] = {}
             facts: dict[str, object] = {"Frameworks": ", ".join(detect(names)) or "native"}
             if target.platform == "android":
                 root = archive.manifest(zf)
@@ -57,6 +58,9 @@ class TechStack(Tool):
                             versions.append(f"{name[9:-8].replace('_', ':', 1)} {value}")
                 if versions:
                     facts["Libraries"] = ", ".join(sorted(versions))
+                    path = config.workdir(self.id) / "libraries.txt"
+                    path.write_text("\n".join(sorted(versions)), encoding="utf-8")
+                    artifacts["libraries"] = str(path)
             else:
                 info = archive.load_plist(archive.read_member(zf, archive.app_dir(zf) + "Info.plist"))
                 facts["Minimum iOS"] = str(info.get("MinimumOSVersion", "not set"))
@@ -64,4 +68,4 @@ class TechStack(Tool):
                 facts["Embedded frameworks"] = ", ".join(sorted({
                     m.group(1) for n in names if (m := re.search(r"\.app/Frameworks/([^/]+)\.framework/", n))})) or "none"
                 facts["Usage descriptions"] = ", ".join(sorted(k for k in info if k.endswith("UsageDescription"))) or "none"
-        return self.result(facts=facts)
+        return self.result(facts=facts, artifacts=artifacts)

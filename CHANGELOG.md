@@ -18,3 +18,8 @@
 
 - Static analysis of APKs and IPAs through the MobSF REST API
 - `argus mobsf start` runs a private server that has no internet access
+
+### Reputation services
+
+- VirusTotal, Koodous, Pithus and OSV, each only with `--online` and, where one is needed, an API key
+- The file itself is uploaded only with `--allow-upload` as well
