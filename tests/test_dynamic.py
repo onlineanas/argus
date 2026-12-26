@@ -240,7 +240,7 @@ def test_storage(adb, scan, tmp_path):
             info = tarfile.TarInfo("./" + name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
-    adb([INSTALLED, ROOT, ("tar -cf", f"FILE:{path}"), ("logcat", "token=ghp_" + "a1B2" * 9), ("find", "/data/data/com.example.app/files/x")])
+    adb([INSTALLED, ROOT, ("tar -cf", f"FILE:{path}"), ("logcat", "token=ghp_" + "a1B2" * 9), ("find", "/data/data/com.example.vuln/files/x")])
     result = scan(dynamic.DeviceStorage)[0]
     assert result.status is Status.SUCCESS, result.reason
     assert any(f.location.endswith("shared_prefs/c.xml") and "S3cretPassw0rd!" not in f.evidence for f in result.findings)

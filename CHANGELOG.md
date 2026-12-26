@@ -34,3 +34,8 @@
 
 - Ghidra, Mariana Trench, Appshark, IDA Pro and AppSweep, each off until enabled
 - `external_tools` in the settings file adds a tool without code
+
+### iOS
+
+- Static: ipsw (class-dump and entitlements), rcodesign, radare2, TruffleHog, Ghidra and MobSF, all on Linux
+- On a jailbroken device over USB: Frida with a pinning bypass, objection, RMS and bagbak

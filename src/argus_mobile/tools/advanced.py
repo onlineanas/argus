@@ -70,7 +70,7 @@ class Disassembler(Tool):
             findings.append(Finding(f"{self.id}-ptrace", "Native code can detect or block debuggers", "info", masvs="MASVS-RESILIENCE-4",
                                     evidence="ptrace is imported", location=locations(sorted(anti_debug))))
         return self.result(findings=findings, artifacts={self.id: str(out)}, facts={
-            "Binaries disassembled": str(len(files)), "JNI entry points": str(entries)})
+            "Binaries disassembled": str(len(files)), **({"JNI entry points": str(entries)} if target.platform == "android" else {})})
 
 
 class Ghidra(Disassembler):
