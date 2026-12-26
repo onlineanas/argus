@@ -13,6 +13,7 @@ Argus runs other people's programs. It does not contain them. Each one runs as i
 | `secrets` | Secret scanner | Android, iOS, any file | MIT | Keys, tokens, private keys, credentials in URLs and high-entropy strings in every file | Unit tests, and real scans on all four systems |
 | `signing` | Signing check | Android and iOS | MIT | APK signature schemes v1 to v4, debug certificate, provisioning profile dates and entitlements | Unit tests, and real scans on all four systems |
 | `techstack` | Technology detection | Android and iOS | MIT | Framework, SDK levels, CPU architectures, permissions and library versions | Unit tests, and real scans on all four systems |
+| `extract` | Information extractor | Android, iOS, any file | MIT | Passwords, PIN codes, encryption keys, names, mail addresses, phone numbers, domains, IPs and URLs, sorted | Unit tests, and real scans on all four systems |
 
 ### 2. Static tools
 

@@ -7,16 +7,22 @@ wizard.py / cli.py  ->  RunConfig  ->  manager.py  ->  tools/*  ->  report.py
 
 | File | Job |
 |---|---|
-| `cli.py`, `wizard.py`, `ui.py` | Options and questions. Nothing else asks the user anything |
+| `console.py` | The interactive console. It turns its options into the same call as `argus scan` |
+| `cli.py`, `wizard.py`, `ui.py` | Options, questions and the live progress line. Nothing else asks the user anything |
 | `model.py` | `RunConfig`, `Target`, `Finding`, `PhaseResult` and the fixed status values |
 | `archive.py`, `axml.py` | Check and open APK and IPA files safely; read Android's binary XML |
+| `appinfo.py`, `resources.py`, `appfiles.py` | Package details, names from `resources.arsc`, and readable copies of the manifest or Info.plist |
 | `manager.py` | Order, skipping, time limits, isolation, saving state. The only place that decides whether a phase runs |
 | `proc.py` | Starts programs without a shell, and kills the whole process group on timeout |
 | `checks/` | The built-in checks. Python only |
 | `tools/` | One class per tool |
 | `data/` | Frida scripts, the mitmproxy add-on, and drivers that run inside a tool's own environment |
-| `redact.py`, `report.py` | Remove secrets, then write Markdown, HTML, JSON and SARIF |
-| `installer.py`, `versions.py` | Fetch the latest release of each tool; compare versions |
+| `identify.py` | Categories of extracted values, and what a key is for |
+| `redact.py` | Link the same secret across tools, then remove secrets |
+| `topics.py`, `owasp.py` | Recognise the same problem in different tools' words; OWASP Mobile Top 10 labels |
+| `report.py`, `report_html.py` | Merge the results, then write Markdown, HTML, JSON and SARIF |
+| `installer.py`, `versions.py`, `updates.py` | Fetch the latest release of each tool, compare versions, look for new ones at each start |
+| `doctor.py`, `hints.py` | Find broken dependencies, and turn their errors into advice |
 | `devices.py`, `device_setup.py`, `patch.py`, `mobsf_server.py` | Device check, Frida server, patched APKs, private MobSF |
 
 ## Rules
@@ -24,12 +30,24 @@ wizard.py / cli.py  ->  RunConfig  ->  manager.py  ->  tools/*  ->  report.py
 - **One phase is one tool.** A crash, a bad exit code or an exception becomes that phase's `FAILED` and nothing else.
 - **Two time limits.** Every program gets a limit. The manager also sets a `SIGALRM` a few seconds later, for code that
   ignores the first.
+- **More than one way.** `Tool.first_working` tries several ways to run a tool within the phase's one time limit and records each try.
 - **No silent skips.** Every phase is in the report once, and one that did not succeed has a reason and a `code`.
 - **Consent is checked centrally.** The manager refuses network, device and advanced phases before the tool's code runs.
 - **Tool output is untrusted.** The app controls much of it. It is escaped in reports, archives are unpacked inside their
   own folder with size limits, and XML entities are refused.
 - **Keys stay out of sight.** They are passed through the environment or a header, not on the command line, and removed
   from error messages.
+
+## From tool output to report
+
+1. A tool returns `Finding`s. One that holds a credential sets `secret=True`.
+2. `redact.scrub` asks `identify` what each secret is, gives equal secrets the same random `ref`, adds the OWASP label, and
+   only then shortens the values. Nothing after this step sees a full secret, unless the user asked for `--no-redact`.
+3. The extractor phase runs after the decompilers and adds what only names and surroundings can explain.
+4. `report.combine` puts findings with the same `ref` or the same topic together, and keeps each tool's words in `sources`.
+
+`progress.json` and `state.json` in the results folder are replaced in one step after each change, so other programs, such as
+the web version, can read them during a scan.
 
 ## Adding a tool
 

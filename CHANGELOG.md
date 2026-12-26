@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.2 (2026-12-26)
+
+### Console
+
+- `argus` opens a console in the style of Metasploit: set options, search and choose phases, run, read findings and extracted data
+- Tab completion, history without API keys, command files, and a live line with the running phase and its time
+
+@@WEB@@
+### Results
+
+- A new HTML report with a summary, what to look at first, package details, extracted data and readable configuration files. It prints cleanly
+- Extracted data in 15 categories: passwords, PIN codes, private and encryption keys, API keys, tokens, certificate pins, names, mail addresses, phone numbers, domains, IP addresses, URLs and more
+- Each key is identified: provider, service, how sure that is, and why it matters. Google keys are told apart by their name and the code around them
+- Problems and secrets reported by several tools are one entry that names all of them
+- OWASP Mobile Top 10 (2024) labels next to MASVS and CWE
+- MD5, SHA-1, SHA-256, permissions, components, signature and certificate, without any other tool
+
+### Tools
+
+- Argus looks for new releases of itself, MobSF and every tool at each start and asks before updating; `argus update` does it on demand
+- `argus doctor` finds broken Python, Java, Docker and tool installations, and `--fix` repairs tools
+- If Apktool, JADX or MobSF fails, other ways are tried within the same time limit, and the report lists each try
+- The installers pick a Python that is new enough, wait for other package managers, retry downloads, and carry on when one package is missing
+- A tool that does not support the system's Python is installed with another one if there is one
+
 ## 0.1.0 (2026-12-26)
 
 ### Phase engine and built-in checks

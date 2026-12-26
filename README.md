@@ -1,11 +1,11 @@
-# Argus: guided mobile app penetration testing for Kali Linux, Parrot OS and Ubuntu
+# Argus: mobile app penetration testing for Android and iOS
 
-[![Tests](https://github.com/onlineanas/argus/actions/workflows/ci.yml/badge.svg)](https://github.com/onlineanas/argus/actions/workflows/ci.yml) ![Python](https://img.shields.io/badge/python-3.10%2B-0f6e74) ![Platform](https://img.shields.io/badge/platform-Kali%20%7C%20Parrot%20%7C%20Ubuntu%2022.04%2B-0f6e74) [![License](https://img.shields.io/badge/license-MIT-0f6e74)](LICENSE)
+[![Tests](https://github.com/onlineanas/argus/actions/workflows/ci.yml/badge.svg)](https://github.com/onlineanas/argus/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/onlineanas/argus?color=0b6e75)](https://github.com/onlineanas/argus/releases) ![Python](https://img.shields.io/badge/python-3.10%2B-0b6e75) ![Platform](https://img.shields.io/badge/platform-Kali%20%7C%20Parrot%20%7C%20Ubuntu%2022.04%2B-0b6e75) [![License](https://img.shields.io/badge/license-MIT-0b6e75)](LICENSE)
 
-**One APK or IPA in, thirty-odd security checks, one report out.** Argus is an open source command line tool. It is
-guided: you answer a few questions, and it decompiles the app, looks for secrets and misconfigurations, runs known
-scanners, and can watch the app on a test device with certificate pinning bypassed. Every phase has a time limit. A phase
-that fails, times out or is turned off is skipped, and the report says why.
+**One APK or IPA in, thirty-odd security tools, one report out.** Argus is an open source mobile application security
+scanner for Kali Linux, Parrot OS and Ubuntu. It runs MobSF, JADX, Apktool, Frida, Quark-Engine, TruffleHog and many more
+against one Android or iOS app, adds its own checks, and puts everything into a report you can hand over. Use it from a
+console in the style of Metasploit, from scripts, or in your browser.
 
 > **Authorized testing only. You must have explicit permission to test the app.**
 > Testing software without permission is a crime in most countries. You are responsible for how you use this tool.
@@ -18,18 +18,53 @@ git clone https://github.com/onlineanas/argus.git && cd argus
 argus
 ```
 
-[![A guided Argus scan in the terminal](docs/demo/argus-demo.gif)](docs/demo/argus-demo.cast)
+```
+argus > set TARGET app.apk
+argus > run
+argus > findings high
+argus > loot
+```
+
+[![Argus scanning an Android app from its console](docs/demo/argus-console.gif)](docs/CONSOLE.md)
+
+## What it does
+
+- **Static analysis (SAST) of APK and IPA files** with a dozen scanners, on your own computer
+- **Finds hardcoded secrets and says what they are**: passwords, PIN codes, private and encryption keys, and keys for Google
+  Maps, Firebase, AWS, Stripe and others, with the place in the code
+- **Lists what the app gives away**: URLs, domains, IP addresses, mail addresses, phone numbers, user names, certificate pins
+- **Shows the app itself**: MD5, SHA-1 and SHA-256, permissions, components, certificate, readable `AndroidManifest.xml` or `Info.plist`
+- **Tests on a device**, if you connect one: traffic with certificate pinning bypassed, stored data, exposed components
+- **Keeps going.** Each tool has a time limit. If one fails, Argus tries another way, then moves on and says so in the report
+- **Stays current.** At each start it looks for new releases of MobSF and every other tool, and asks before updating
+- **One entry per problem**, however many tools report it, with OWASP Mobile Top 10, MASVS and CWE references
+
+[![The summary of an HTML report](docs/screenshots/report-summary.png)](docs/RESULTS.md)
+
+## In the terminal or in the browser
+
+The installer asks which you want. Both use the same tools, keys and settings.
+
+| | Start it with | For |
+|---|---|---|
+| Command line | `argus` or `argus-cli` | A console, guided scans, scripts |
+| Web version | `argus-web` | Upload an app in the browser, on this or another computer, and watch the scan |
+
+[![An app's page in the web version](docs/screenshots/web-overview.png)](docs/WEB.md)
 
 ## Documentation
 
 | Guide | What is in it |
 |---|---|
-| [Usage](docs/USAGE.md) | Every question and option, settings, exit codes, API keys, MobSF |
+| [Console](docs/CONSOLE.md) | A first scan, every command and option, scripts |
+| [Web version](docs/WEB.md) | Install, start, access from other computers, certificate, MobSF, problems |
+| [Command line](docs/USAGE.md) | Scans without questions, settings, exit codes, API keys, MobSF, updates |
+| [Reading the results](docs/RESULTS.md) | The report, extracted data, how keys are identified, fields for scripts |
 | [Testing on a device](docs/DEVICE.md) | Rooted Android, jailbroken iPhone, pinning bypass, Flutter, patched APKs |
+| [When something does not work](docs/TROUBLESHOOTING.md) | Python, Java, Docker, proxies, failing tools |
 | [Tools and licenses](docs/TOOL_MATRIX.md) | Every tool, its license, and how far it was verified |
 | [What was tested](docs/TESTING.md) | Real runs per system and per tool, and what was not run |
-| [How it works](docs/ARCHITECTURE.md) | Code overview and design decisions |
-| [Requirements](docs/SRS.md) | The full SRS, with what changed while building |
+| [How it works](docs/ARCHITECTURE.md), [Requirements](docs/SRS.md) | Code overview, design decisions, the full SRS |
 | [Contributing](docs/CONTRIBUTING.md), [Changelog](CHANGELOG.md) | Project information |
 
 ## Install
@@ -48,18 +83,18 @@ The first install took 3 to 5 minutes in our tests with `--dynamic`. These optio
 | `--docker` | MobSF, ohmyg0sh, AndroBugs, which run in Docker |
 | `--advanced` | Ghidra, Appshark, Mariana Trench (about 1.5 GB) |
 | `--all` | All of the above |
+| `--cli`, `--web`, `--both` | Choose the command line, the web version or both without being asked |
 | `--minimal` | Only Argus. Its built-in checks need nothing else |
 | `--dry-run` | Shows what would happen and changes nothing |
 
 Each tool goes into its own folder under `~/.local/share/argus`, so tools cannot break each other or your system's Python.
-Running the script again is safe. `argus versions` compares what you have with the latest releases, and
-`argus install --update` updates.
+Running the script again is safe. `argus update` installs new releases, and `argus doctor --fix` repairs broken tools.
 
 ## Usage
 
 ```bash
-argus                                                   # guided
-argus scan app.apk                                      # guided, file already chosen
+argus                                                   # the console
+argus scan app.apk                                      # guided: asks a few questions, then scans
 argus scan app.ipa --authorized --non-interactive       # no questions, for scripts
 argus scan app.apk --skip quark,stacoan --timeout 300   # leave phases out, limit the rest
 argus scan app.apk --only misconfig,secrets             # just the built-in checks
@@ -77,7 +112,7 @@ scan could not start.
 
 | Group | Phases | Default |
 |---|---|---|
-| Built-in | Misconfiguration check, secret scanner, signing check, technology detection | On |
+| Built-in | Misconfiguration check, secret scanner, signing check, technology detection, information extractor | On |
 | Android static | Apktool, JADX, apksigner, APKiD, radare2, Quark-Engine, mobsfscan, TruffleHog, ohmyg0sh, APKHunt, AndroBugs, StaCoAn | On if installed |
 | iOS static | ipsw (class-dump and entitlements), rcodesign, radare2, TruffleHog | On if installed |
 | MobSF | Static analysis of APKs and IPAs on your own server (`argus mobsf start`) | On with a key |
@@ -85,7 +120,7 @@ scan could not start.
 | Device | Install, Frida, mitmproxy, objection, Drozer, storage check, RMS, bagbak | Off, `--dynamic` |
 | Advanced | Ghidra, Mariana Trench, Appshark, IDA Pro (your license), AppSweep (your account) | Off, `--enable` |
 
-[TOOL_MATRIX.md](docs/TOOL_MATRIX.md) lists all 36 phases with licenses. Two of them, IDA Pro and AppSweep, are
+[TOOL_MATRIX.md](docs/TOOL_MATRIX.md) lists all 37 phases with licenses. Two of them, IDA Pro and AppSweep, are
 **commercial** and never bundled or downloaded. The antivirus services are commercial too. You can add your own command
 line tool in the settings file without writing code.
 
@@ -99,19 +134,21 @@ The built-in checks look for, among others:
 
 ## Reports
 
-Every run writes Markdown, and HTML, JSON and SARIF if you want them. Secrets are redacted in the reports unless you add
-`--no-redact`. Here is a [sample report](docs/sample-report/report.md) of InsecureBankv2, a deliberately vulnerable app.
+Every run writes Markdown, HTML, JSON and SARIF. Secrets are shortened in the reports unless you add `--no-redact`. Here is
+a [sample report](docs/sample-report/report.md) of InsecureBankv2, a deliberately vulnerable app.
+[Reading the results](docs/RESULTS.md) explains each part.
 
-![HTML report with numbered notes](docs/screenshots/html-findings.png)
-
-![Phase table with reasons](docs/screenshots/html-phases.png)
+![Extracted data, sorted, with what each value is](docs/screenshots/report-data.png)
 
 The `artifacts` folder next to the report holds what the tools wrote themselves: decompiled source, raw results and, after
 a device run, captured traffic. **It is not redacted.** Treat the folder like the app itself.
 
 ## Privacy
 
-Argus sends nothing anywhere by default. `--online` lets it look up the app's hash, and the names of its libraries, at the
+At each start Argus asks GitHub, PyPI and npm for the latest versions of its tools. That request holds the tools' names and
+nothing about you or your apps. `set UPDATES never`, or `updates: never` in the settings, turns it off, and `--offline` skips it.
+
+Nothing about an app leaves your computer by default. `--online` lets it look up the app's hash, and the names of its libraries, at the
 services you gave a key for and, without a key, at OSV. The file itself is uploaded only if you also pass `--allow-upload`. AppSweep only
 works by uploading, so it needs `--online`, `--allow-upload`, `--enable appsweep` and a key.
 
