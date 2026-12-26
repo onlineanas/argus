@@ -113,7 +113,7 @@ done
 if [ ${#missing[@]} -gt 0 ]; then
   say "Installing system packages: ${missing[*]}"
   # Another program, such as automatic updates, may be using apt: wait for it for up to five minutes.
-  apt() { run "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -qq "$@"; }
+  apt() { run "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -o Acquire::Retries=3 -qq "$@"; }
   apt update || echo "Some package lists could not be refreshed; continuing with what is there." >&2
   if ! apt install -y --no-install-recommends "${missing[@]}"; then
     echo "Not everything could be installed together; trying one package at a time." >&2
@@ -134,6 +134,11 @@ if [ -z "$python" ]; then
   if [ "$DRY_RUN" = 1 ]; then
     python=python3
   else
+    if [ ${#absent[@]} -gt 0 ]; then
+      echo "Python could not be installed: apt failed to get ${absent[*]}. The reason is above." >&2
+      echo "If a mirror did not answer, wait a few minutes and run this script again." >&2
+      exit 1
+    fi
     echo "No usable Python 3.10 or newer was found ($(python3 --version 2>&1 || true))." >&2
     echo "Install one together with its venv package, for example: sudo apt install python3.12 python3.12-venv" >&2
     exit 1
