@@ -34,6 +34,9 @@ argus > loot
   Maps, Firebase, AWS, Stripe and others, with the place in the code
 - **Lists what the app gives away**: URLs, domains, IP addresses, mail addresses, phone numbers, user names, certificate pins
 - **Shows the app itself**: MD5, SHA-1 and SHA-256, permissions, components, certificate, readable `AndroidManifest.xml` or `Info.plist`
+- **Checks the app's protections**: certificate pinning, screenshot blocking, root and jailbreak detection, ASLR, ARC, encryption,
+  ProGuard or R8, each shown as present, missing or unknown
+- **Finds outdated libraries** with known vulnerabilities, including JavaScript in hybrid apps (Retire.js)
 - **Tests on a device**, if you connect one: traffic with certificate pinning bypassed, stored data, exposed components
 - **Keeps going.** Each tool has a time limit. If one fails, Argus tries another way, then moves on and says so in the report
 - **Stays current.** At each start it looks for new releases of MobSF and every other tool, and asks before updating
@@ -113,8 +116,8 @@ scan could not start.
 | Group | Phases | Default |
 |---|---|---|
 | Built-in | Misconfiguration check, secret scanner, signing check, technology detection, information extractor | On |
-| Android static | Apktool, JADX, apksigner, APKiD, radare2, Quark-Engine, mobsfscan, TruffleHog, ohmyg0sh, APKHunt, AndroBugs, StaCoAn | On if installed |
-| iOS static | ipsw (class-dump and entitlements), rcodesign, radare2, TruffleHog | On if installed |
+| Android static | Apktool, JADX, apksigner, APKiD, radare2, Quark-Engine, mobsfscan, TruffleHog, ohmyg0sh, APKHunt, AndroBugs, StaCoAn, Retire.js | On if installed |
+| iOS static | ipsw (class-dump and entitlements), rcodesign, radare2, TruffleHog, Retire.js | On if installed |
 | MobSF | Static analysis of APKs and IPAs on your own server (`argus mobsf start`) | On with a key |
 | Outside services | VirusTotal, Koodous, Pithus, OSV | Off, `--online` |
 | Device | Install, Frida, mitmproxy, objection, Drozer, storage check, RMS, bagbak | Off, `--dynamic` |
