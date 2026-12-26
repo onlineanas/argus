@@ -29,7 +29,7 @@ from . import (
     wizard,
 )
 from .manager import PhaseManager
-from .model import SEVERITIES, PhaseResult, RunConfig, Status, Target, ToolError, ToolTimeout
+from .model import SEVERITIES, PhaseResult, RunConfig, Skip, Status, Target, ToolError, ToolTimeout
 from .tools import registry
 from .tools.base import Tool
 from .ui import SEVERITY_COLOUR, bad, good, info, paint, phase_line, say, warn
@@ -226,6 +226,12 @@ def add_versions(results: list[PhaseResult], tools: list[Tool], online: bool) ->
         ran[found.id].outdated = found.outdated
 
 
+def expected(result: PhaseResult, config: RunConfig) -> bool:
+    """Phases left out by choice or by the kind of app. One line at the end counts them; the report says why."""
+    chosen = {Skip.NOT_OPTED_IN.value, Skip.PLATFORM.value, *(() if config.dynamic else (Skip.NO_DEVICE.value,)), Skip.OFFLINE.value}
+    return result.status == Status.DISABLED or result.status == Status.SKIPPED and result.code in chosen
+
+
 def cmd_scan(args: argparse.Namespace, saved: dict | None = None) -> int:
     """``saved`` replaces the settings file; the console passes what the user set there."""
     saved = settings.load() if saved is None else saved
@@ -281,7 +287,7 @@ def cmd_scan(args: argparse.Namespace, saved: dict | None = None) -> int:
             live.start(f"[{done + 1}/{total}] {tool.name}", config.timeout_for(tool.id, tool.timeout))
         elif event == "step":
             live.step(result.reason or "")
-        elif event == "end" and result.status != Status.DISABLED:
+        elif event == "end" and not expected(result, config):
             live.line(phase_line(result))
             if result.attempts and result.status == Status.SUCCESS:
                 info(f"           {tool.name}: the usual way failed, {result.attempts[-1]}"[:150])
@@ -309,6 +315,9 @@ def cmd_scan(args: argparse.Namespace, saved: dict | None = None) -> int:
 
     say("\n" + "   ".join(paint(f"{s.capitalize()} {data['summary'][s]}", SEVERITY_COLOUR[s]) for s in SEVERITIES))
     info("Phases: " + ", ".join(f"{n} {s.lower()}" for s, n in sorted(data["statuses"].items())))
+    quiet = sum(expected(r, config) for r in results)
+    if quiet:
+        info(f"{quiet} phases are turned off, need --dynamic, --online or --enable, or are for another kind of app. The report lists them.")
     if data["categories"]:
         info("Extracted: " + ", ".join(f"{c['name']} {c['count']}" for c in data["categories"]))
     for file in files:

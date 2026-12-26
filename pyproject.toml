@@ -11,7 +11,7 @@ license = "MIT"
 authors = [{ name = "Anas" }]
 dependencies = ["PyYAML>=5.4", "cryptography>=42"]
 dynamic = ["version"]
-keywords = ["android-security", "ios-security", "mobile-pentest", "owasp-masvs", "apk-analysis", "ipa-analysis"]
+keywords = ["android-security", "ios-security", "mobile-pentest", "mobile-security", "penetration-testing", "mobsf", "frida", "owasp-masvs", "owasp-mobile-top-10", "sast", "apk-analysis", "ipa-analysis", "reverse-engineering", "secret-scanner", "kali-linux"]
 classifiers = [
   "Environment :: Console",
   "Intended Audience :: Information Technology",

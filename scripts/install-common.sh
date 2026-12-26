@@ -72,16 +72,38 @@ if [ "$MINIMAL" = 0 ]; then
   # Docker's own packages (docker-ce) conflict with docker.io, so leave an existing Docker alone.
   if wants docker && ! command -v docker >/dev/null; then packages+=(docker.io); fi
 fi
-missing=()
+missing=() absent=()
 for package in "${packages[@]}"; do
   dpkg-query -W -f '${Status}' "$package" 2>/dev/null | grep -q 'ok installed' || missing+=("$package")
 done
 if [ ${#missing[@]} -gt 0 ]; then
   say "Installing system packages: ${missing[*]}"
-  run "${sudo[@]}" apt-get update -qq
-  run "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${missing[@]}"
+  # Another program, such as automatic updates, may be using apt: wait for it for up to five minutes.
+  apt() { run "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -qq "$@"; }
+  apt update || echo "Some package lists could not be refreshed; continuing with what is there." >&2
+  if ! apt install -y --no-install-recommends "${missing[@]}"; then
+    echo "Not everything could be installed together; trying one package at a time." >&2
+    for package in "${missing[@]}"; do
+      apt install -y --no-install-recommends "$package" || absent+=("$package")
+    done
+  fi
 else
   say "System packages are already installed"
+fi
+
+# Argus needs Python 3.10. Where the system's own is older, a newer one beside it will do.
+python=
+for name in python3 python3.14 python3.13 python3.12 python3.11 python3.10; do
+  if "$name" -c 'import sys, venv, ensurepip; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then python=$name; break; fi
+done
+if [ -z "$python" ]; then
+  if [ "$DRY_RUN" = 1 ]; then
+    python=python3
+  else
+    echo "No usable Python 3.10 or newer was found ($(python3 --version 2>&1 || true))." >&2
+    echo "Install one together with its venv package, for example: sudo apt install python3.12 python3.12-venv" >&2
+    exit 1
+  fi
 fi
 
 home=${ARGUS_HOME:-$HOME/.local/share/argus}
@@ -90,9 +112,18 @@ say "Installing Argus into $home/app"
 if ! "$home/app/bin/python" -c '' 2>/dev/null; then
   run rm -rf "$home/app"
   run mkdir -p "$home"
-  run python3 -m venv "$home/app"
+  run "$python" -m venv "$home/app"
 fi
-run "$home/app/bin/pip" install -q --disable-pip-version-check --upgrade "$here"
+# A dropped connection is the most common reason for this step to fail, so it gets three tries.
+for try in 1 2 3; do
+  run "$home/app/bin/pip" install -q --disable-pip-version-check --upgrade "$here" && break
+  if [ "$try" = 3 ]; then
+    echo "Python packages could not be downloaded. Check your connection or proxy, then run this script again." >&2
+    exit 1
+  fi
+  echo "That did not work; trying again in 5 seconds." >&2
+  sleep 5
+done
 run mkdir -p "$HOME/.local/bin"
 run ln -sfn "$home/app/bin/argus-mobile" "$HOME/.local/bin/argus-mobile"
 run ln -sfn "$home/app/bin/argus" "$HOME/.local/bin/argus"
@@ -109,6 +140,9 @@ if [ "$DRY_RUN" = 1 ]; then
   exit 0
 fi
 say "Done: $("$home/app/bin/argus" --version)"
+if [ ${#absent[@]} -gt 0 ]; then
+  echo "These system packages could not be installed: ${absent[*]}. Phases that need them are skipped."
+fi
 [ "$failed" = 0 ] || echo "Some tools are missing, see above. Try again later with: argus install"
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;

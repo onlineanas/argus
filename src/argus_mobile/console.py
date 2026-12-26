@@ -13,7 +13,9 @@ import os
 import random
 import re
 import shlex
+import shutil
 import sys
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -649,7 +651,8 @@ class Console(cmd.Cmd):
                             ("Evidence", f["evidence"]), ("Fix", f["recommendation"]), ("OWASP", owasp.name(f["owasp"])),
                             ("MASVS", f["masvs"]), ("CWE", f["cwe"])):
             if text:
-                say(f"{label:>12}: {clean(text)}")
+                room = max(shutil.get_terminal_size((100, 24)).columns - 15, 30)
+                say(f"{label:>12}: " + f"\n{'':14}".join(textwrap.wrap(clean(text), room, break_on_hyphens=False)))
         say()
 
     def do_report(self, _arg: str) -> None:
