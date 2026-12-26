@@ -9,6 +9,8 @@ import signal
 import subprocess
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from .model import ToolError, ToolTimeout
@@ -103,6 +105,33 @@ def run(
         last = tail.splitlines()[-1][:300] if tail else "no output"
         raise ToolError(f"{Path(argv[0]).name} exited with code {proc.returncode}: {last}")
     return output
+
+
+def track(child: subprocess.Popen) -> None:
+    """Have ``child`` killed with everything else when the phase ends."""
+    _active.add(child)
+
+
+def untrack(child: subprocess.Popen) -> None:
+    _kill(child)
+    _active.discard(child)
+
+
+@contextmanager
+def background(argv: list[str], log: Path, env: dict[str, str] | None = None, cwd: Path | None = None) -> Iterator[subprocess.Popen]:
+    """Run a server for as long as the ``with`` block lasts."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("wb") as out:
+        try:
+            child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=cwd,
+                                     env={**os.environ, **(env or {})}, start_new_session=True)
+        except OSError as exc:
+            raise ToolError(f"could not start {argv[0]}: {exc.strerror or exc}") from exc
+    track(child)
+    try:
+        yield child
+    finally:
+        untrack(child)
 
 
 def quick(argv: list[str], timeout: float = 15) -> str:

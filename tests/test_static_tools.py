@@ -2,7 +2,6 @@
 
 import json
 import os
-import sys
 from pathlib import Path
 
 import fixtures
@@ -12,31 +11,6 @@ from argus_mobile import archive, installer
 from argus_mobile.manager import PhaseManager
 from argus_mobile.model import RunConfig, Status
 from argus_mobile.tools import registry, static
-
-
-@pytest.fixture
-def fake(tmp_path, monkeypatch):
-    """Create a fake tool. ``body`` is Python with ``args`` holding the command line."""
-    folder = Path(os.environ["ARGUS_HOME"]) / "bin"
-    folder.mkdir(parents=True)
-    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}/usr/bin{os.pathsep}/bin")
-
-    def make(name, body):
-        path = folder / name
-        path.write_text(f"#!{sys.executable}\nimport json, os, sys, pathlib\nargs = sys.argv[1:]\n{body}\n")
-        path.chmod(0o755)
-
-    return make
-
-
-@pytest.fixture
-def run(tmp_path):
-    def go(tool, target, **config):
-        config = RunConfig(run_dir=tmp_path / "run", authorized=True, **config)
-        config.run_dir.mkdir(exist_ok=True)
-        return PhaseManager([tool()], archive.inspect(target), config).run()[0]
-
-    return go
 
 
 def by_id(result):

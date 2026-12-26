@@ -10,9 +10,22 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, archive, devices, installer, mobsf_server, proc, report, settings, versions, wizard
+from . import (
+    __version__,
+    archive,
+    device_setup,
+    devices,
+    installer,
+    mobsf_server,
+    patch,
+    proc,
+    report,
+    settings,
+    versions,
+    wizard,
+)
 from .manager import PhaseManager
-from .model import SEVERITIES, PhaseResult, RunConfig, Status, Target
+from .model import SEVERITIES, PhaseResult, RunConfig, Status, Target, ToolError, ToolTimeout
 from .tools import registry
 from .tools.base import Tool
 from .ui import SEVERITY_COLOUR, paint, phase_line, say
@@ -76,6 +89,17 @@ def parser() -> argparse.ArgumentParser:
     i.add_argument("names", nargs="*", metavar="NAME", help="tools or groups: core (default), docker, dynamic, advanced, all")
     i.add_argument("--update", action="store_true", help="also update tools that have a newer release")
     i.add_argument("--dry-run", action="store_true", help="only show what would be done")
+    d = sub.add_parser("device", help="prepare a rooted Android test device")
+    d.add_argument("action", choices=("status", "setup", "stop"))
+    d.add_argument("--device", metavar="SERIAL")
+    d.add_argument("--drozer", action="store_true", help="also install the Drozer agent app")
+    pa = sub.add_parser("patch", help="make and sign a test copy of an APK that accepts your proxy's certificate")
+    pa.add_argument("file")
+    pa.add_argument("-o", "--output", metavar="FILE")
+    pa.add_argument("--authorized", action="store_true", help="confirm you are authorized to test this app")
+    pa.add_argument("--debuggable", action="store_true", help="also mark the copy as debuggable")
+    pa.add_argument("--gadget", action="store_true", help="also build in Frida with the pinning bypass, for devices without root")
+    pa.add_argument("--sign-only", action="store_true", help="change nothing, only align and sign again")
     m = sub.add_parser("mobsf", help="start, stop or check a private MobSF server in Docker")
     m.add_argument("action", choices=("start", "stop", "status"))
     m.add_argument("--port", type=positive, default=8000)
@@ -309,6 +333,23 @@ def cmd_install(args: argparse.Namespace) -> int:
     return EXIT_ERROR if failed else EXIT_OK
 
 
+def cmd_device(args: argparse.Namespace) -> int:
+    return EXIT_OK if {"status": device_setup.status, "setup": device_setup.setup, "stop": device_setup.stop}[args.action](
+        args.device, **({"drozer": args.drozer} if args.action == "setup" else {})) else EXIT_ERROR
+
+
+def cmd_patch(args: argparse.Namespace) -> int:
+    if not args.authorized:
+        try:
+            wizard.ask_authorization()
+        except wizard.Declined:
+            say(paint("Stopped. Nothing was changed.", "yellow"))
+            return EXIT_ERROR
+    path = patch.patch(args.file, args.output, args.debuggable, args.gadget, args.sign_only)
+    say(f"Wrote {path}. Remove the original app from the device before you install it.")
+    return EXIT_OK
+
+
 def cmd_mobsf(args: argparse.Namespace) -> int:
     if args.action == "start":
         mobsf_server.start(args.port, args.online)
@@ -324,11 +365,11 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     args = parser().parse_args(argv or ["scan"])
     commands = {"scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install,
-                "mobsf": cmd_mobsf}
+                "mobsf": cmd_mobsf, "device": cmd_device, "patch": cmd_patch}
     try:
         return commands[args.command](args)
     except (UsageError, settings.ConfigError, archive.InvalidTarget, installer.InstallError,
-            mobsf_server.ServerError) as exc:
+            mobsf_server.ServerError, ToolError, ToolTimeout) as exc:
         print(f"argus: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except EOFError:

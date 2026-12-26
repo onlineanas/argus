@@ -23,3 +23,9 @@
 
 - VirusTotal, Koodous, Pithus and OSV, each only with `--online` and, where one is needed, an API key
 - The file itself is uploaded only with `--allow-upload` as well
+
+### Device phases
+
+- Install, Frida, mitmproxy, objection, Drozer, device storage and RMS, only on a confirmed rooted device or emulator
+- Argus's own Frida scripts: runtime observation, certificate pinning bypass, root hiding, and a Flutter bypass that finds the check by itself
+- `argus device setup` puts a matching Frida server on the device; `argus patch` makes and signs a test copy of an APK

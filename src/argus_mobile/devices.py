@@ -33,7 +33,7 @@ def android(serial: str | None = None) -> tuple[str | None, str]:
     if "1" in (proc.quick([*shell, "getprop", "ro.kernel.qemu"]).strip(),
                proc.quick([*shell, "getprop", "ro.boot.qemu"]).strip()):
         return serial, f"{serial}, emulator without root"
-    return None, f"{serial} is connected but is neither rooted nor an emulator"
+    return None, f"{serial} is connected but is neither rooted nor an emulator; if it is a development build, try: adb root"
 
 
 def ios(udid: str | None = None) -> tuple[str | None, str]:
@@ -42,7 +42,9 @@ def ios(udid: str | None = None) -> tuple[str | None, str]:
     if not frida_ps:
         return None, "frida-tools is not installed (argus install frida)"
     listing = proc.quick([proc.which("frida-ls-devices") or "frida-ls-devices"], 20)
-    usb = [ln.split()[0] for ln in listing.splitlines() if re.search(r"\s+usb\s+", ln)]
+    # Android devices are listed as "usb" too; only an iOS identifier has this form.
+    usb = [ln.split()[0] for ln in listing.splitlines()
+           if re.match(r"([0-9a-f]{40}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16})\s+usb\s", ln)]
     if udid and udid not in usb:
         return None, f"device {udid} is not connected"
     if not udid and len(usb) != 1:

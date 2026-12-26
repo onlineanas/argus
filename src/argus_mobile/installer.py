@@ -99,6 +99,15 @@ def fetch(url: str, name: str) -> Path:
     return opt(name)
 
 
+def fetch_file(url: str, name: str) -> Path:
+    """Download one file into opt/downloads unless it is there already."""
+    dest = opt("downloads") / url.rsplit("/", 2)[-2] / name
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        download(url, dest.with_suffix(".part")).rename(dest)
+    return dest
+
+
 def find(folder: Path, name: str) -> Path:
     match = next((p for p in sorted(folder.rglob(name)) if p.is_file()), None)
     if not match:
