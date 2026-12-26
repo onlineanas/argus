@@ -80,9 +80,9 @@ def unpack(archive: Path, dest: Path) -> None:
                     out.chmod(mode)
     else:
         with tarfile.open(archive) as tf:
-            if hasattr(tarfile, "data_filter"):
+            if sys.version_info >= (3, 12):
                 tf.extractall(dest, filter="data")
-            else:  # Python 3.10 before 3.10.12 cannot filter, so check the paths here
+            else:  # older ones have no filter, or one that refuses harmless links such as bin/npm -> ../lib/npm
                 root = dest.resolve()
                 for member in tf.getmembers():
                     link = Path(member.name).parent / member.linkname if member.issym() else Path(member.linkname)

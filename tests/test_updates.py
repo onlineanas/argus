@@ -1,6 +1,5 @@
 """Looking for updates, and coping with missing or broken dependencies."""
 
-import io
 import json
 import sys
 import tarfile
@@ -242,17 +241,27 @@ def test_one_surprising_error_does_not_stop_the_other_tools(monkeypatch, fake):
     assert list(installer.install([])) == ["a"] and installer.installed() == {"b": "1.0"}
 
 
-def test_unsafe_archive_is_refused_without_tarfile_filters(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name,link,safe", [("../evil", "", False), ("a/link", "../../../etc/passwd", False), ("a/link", "/etc/passwd", False),
+                                            ("node/bin/npm", "../lib/npm-cli.js", True)])
+@pytest.mark.parametrize("version", [(3, 10, 12), sys.version_info])
+def test_unsafe_archive_is_refused(tmp_path, monkeypatch, name, link, safe, version):
     path = tmp_path / "x.tar"
     with tarfile.open(path, "w") as tf:
-        entry = tarfile.TarInfo("../evil")
-        entry.size = 1
-        tf.addfile(entry, io.BytesIO(b"x"))
-    monkeypatch.delattr(tarfile, "data_filter", raising=False)
-    (tmp_path / "out").mkdir()
-    with pytest.raises(installer.InstallError, match="unsafe"):
-        installer.unpack(path, tmp_path / "out")
-    assert not (tmp_path / "evil").exists()
+        entry = tarfile.TarInfo(name)
+        if link:
+            entry.type, entry.linkname = tarfile.SYMTYPE, link
+        tf.addfile(entry)
+    monkeypatch.setattr(sys, "version_info", version)
+    out = tmp_path / "out"
+    out.mkdir()
+    if safe:
+        installer.unpack(path, out)
+        assert (out / name).is_symlink()
+    else:
+        with pytest.raises((installer.InstallError, tarfile.TarError)):
+            installer.unpack(path, out)
+        assert not (out / name).is_symlink() and not (tmp_path / "evil").exists()
+
 
 
 def test_argus_in_a_source_folder_is_not_replaced():
