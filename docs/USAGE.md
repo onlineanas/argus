@@ -1,5 +1,7 @@
 # Using Argus
 
+For Argus in the browser, see [WEB.md](WEB.md). `argus-cli` and `argus` are the same command.
+
 ## The guided scan
 
 Run `argus`. It asks only what it cannot work out itself, and every question can be answered with Enter or skipped.

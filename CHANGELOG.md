@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.2
+
+### Web interface
+
+- `argus-web` runs Argus in the browser on your own computer or server: upload an APK or IPA, see MD5, SHA-1, SHA-256 and package details at once, watch each phase, read and download the report
+- App pages with findings, extracted data, permissions, components, the decoded manifest or Info.plist, a viewer with search for the decompiled files, and MobSF's results
+- A Tools page with installed and latest versions, buttons to install and update, and MobSF at one click
+- Encrypted with a self-signed certificate made on your own computer; one account; reachable from other computers only when you say so
+- The installers ask for the command line, the web version or both, and `argus-cli` is a second name for `argus`
+- Missing Python packages are installed into Argus's own environment, or explained
+- A guide in [docs/WEB.md](docs/WEB.md) and a Help page
+
 ## 0.1.0 (2026-12-26)
 
 ### Phase engine and built-in checks

@@ -20,10 +20,22 @@ argus
 
 [![A guided Argus scan in the terminal](docs/demo/argus-demo.gif)](docs/demo/argus-demo.cast)
 
+## In the terminal or in the browser
+
+The installer asks which you want. Both use the same tools, keys and settings.
+
+| | Start it with | For |
+|---|---|---|
+| Command line | `argus-cli` or `argus` | Guided scans, a console, scripts |
+| Web version | `argus-web` | Upload an app in the browser, on this or another computer, and watch the scan |
+
+[![An app's page in the web version](docs/screenshots/web-overview.png)](docs/WEB.md)
+
 ## Documentation
 
 | Guide | What is in it |
 |---|---|
+| [Web version](docs/WEB.md) | Install, start, access from other computers, certificate, MobSF, problems |
 | [Usage](docs/USAGE.md) | Every question and option, settings, exit codes, API keys, MobSF |
 | [Testing on a device](docs/DEVICE.md) | Rooted Android, jailbroken iPhone, pinning bypass, Flutter, patched APKs |
 | [Tools and licenses](docs/TOOL_MATRIX.md) | Every tool, its license, and how far it was verified |
@@ -48,6 +60,7 @@ The first install took 3 to 5 minutes in our tests with `--dynamic`. These optio
 | `--docker` | MobSF, ohmyg0sh, AndroBugs, which run in Docker |
 | `--advanced` | Ghidra, Appshark, Mariana Trench (about 1.5 GB) |
 | `--all` | All of the above |
+| `--cli`, `--web`, `--both` | Choose the command line, the web version or both without being asked |
 | `--minimal` | Only Argus. Its built-in checks need nothing else |
 | `--dry-run` | Shows what would happen and changes nothing |
 
