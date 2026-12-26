@@ -161,6 +161,7 @@ class Mobsfscan(Tool):
     url = "https://github.com/MobSF/mobsfscan"
     summary = "Source rules for crypto, WebView, SQL, logging and TLS mistakes"
     timeout = 600
+    needs = ("jadx",)
     binaries = ("mobsfscan",)
     latest = "pypi:mobsfscan"
     LEVELS = {"ERROR": "high", "WARNING": "medium", "INFO": "info"}

@@ -28,7 +28,7 @@ from .manager import PhaseManager
 from .model import SEVERITIES, PhaseResult, RunConfig, Status, Target, ToolError, ToolTimeout
 from .tools import registry
 from .tools.base import Tool
-from .ui import SEVERITY_COLOUR, paint, phase_line, say
+from .ui import SEVERITY_COLOUR, good, info, mark, paint, phase_line, say, warn
 
 EXIT_OK, EXIT_ERROR, EXIT_FINDINGS, EXIT_INTERRUPTED = 0, 1, 2, 130
 
@@ -51,11 +51,15 @@ def split(values: list[str] | None) -> set[str]:
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="argus", description="Guided mobile app penetration testing. "
-                                "Run it without arguments to be asked everything.")
+                                "Without arguments it opens the console. `argus scan` asks you everything instead.")
     p.add_argument("--version", action="version", version=f"argus {__version__}")
     sub = p.add_subparsers(dest="command", metavar="command")
 
-    s = sub.add_parser("scan", help="scan an APK or IPA")
+    c = sub.add_parser("console", help="interactive console: set options, choose phases, run, read findings (the default)")
+    c.add_argument("-q", "--quiet", action="store_true", help="no banner")
+    c.add_argument("-r", "--resource", type=Path, metavar="FILE", help="run the commands in this file first")
+    c.add_argument("-x", "--execute", metavar="COMMANDS", help="run these commands first, separated by semicolons")
+    s = sub.add_parser("scan", help="scan an APK or IPA; asks for what you leave out")
     s.add_argument("file", nargs="?", help="APK or IPA; asked for when left out")
     s.add_argument("--target", dest="file_flag", metavar="FILE", help="same as the positional file")
     s.add_argument("--type", choices=("auto", "apk", "ipa", "file", "skip"), default="auto",
@@ -164,7 +168,7 @@ def ask_everything(args, tools: list[Tool], config: RunConfig) -> tuple[Target |
     path = args.file or args.file_flag
     if path:
         target = archive.inspect(path, None if args.type == "auto" else args.type)
-        say(paint(f"  {target.platform}: {target.app_id or 'no app id'} {target.version}", "green"))
+        good(f"{target.platform}: {target.app_id or 'no app id'} {target.version}")
     elif args.type == "skip":
         target = None
     else:
@@ -179,7 +183,7 @@ def ask_everything(args, tools: list[Tool], config: RunConfig) -> tuple[Target |
     if not args.dynamic:
         wizard.ask_dynamic(target, config, args.device)
     else:
-        say(f"  Device: {devices.confirm(target.platform, config, args.device)}")
+        info(f"Device: {devices.confirm(target.platform, config, args.device)}")
     typed = {} if args.offline or args.online else wizard.ask_network(target, tools, config)
     if not (args.only or args.skip):
         wizard.ask_phases(target, tools, config)
@@ -202,13 +206,14 @@ def save_choices(saved: dict, config: RunConfig) -> Path:
 
 def add_versions(results: list[PhaseResult], tools: list[Tool], online: bool) -> None:
     ran = {r.id: r for r in results if r.status in (Status.SUCCESS, Status.FAILED, Status.TIMEOUT)}
-    for info in versions.check([t for t in tools if t.id in ran], online):
-        ran[info.id].version = ran[info.id].version or info.installed
-        ran[info.id].outdated = info.outdated
+    for found in versions.check([t for t in tools if t.id in ran], online):
+        ran[found.id].version = ran[found.id].version or found.installed
+        ran[found.id].outdated = found.outdated
 
 
-def cmd_scan(args: argparse.Namespace) -> int:
-    saved = settings.load()
+def cmd_scan(args: argparse.Namespace, saved: dict | None = None) -> int:
+    """``saved`` replaces the settings file; the console passes what the user set there."""
+    saved = settings.load() if saved is None else saved
     tools = registry(saved.get("external_tools"))
     config = config_from(args, saved, tools)
     started = datetime.now(timezone.utc)
@@ -226,15 +231,15 @@ def cmd_scan(args: argparse.Namespace) -> int:
                 raise UsageError("--non-interactive needs --authorized, your confirmation that you may test this app")
             target = archive.inspect(path, None if args.type == "auto" else args.type)
         if target and config.dynamic:
-            say(f"Device: {devices.confirm(target.platform, config, args.device)}")
+            info(f"Device: {devices.confirm(target.platform, config, args.device)}")
     else:
         try:
             target, typed = ask_everything(args, tools, config)
         except wizard.Declined:
-            say(paint("Stopped. Nothing was run and nothing was written.", "yellow"))
+            warn("Stopped. Nothing was run and nothing was written.")
             return EXIT_ERROR
 
-    config.run_dir = (args.resume or args.output or new_run_dir(target)).resolve()
+    config.run_dir = args.run_dir = (args.resume or args.output or new_run_dir(target)).resolve()
     try:
         config.run_dir.mkdir(parents=True, exist_ok=True)
         config.run_dir.chmod(0o700)
@@ -244,19 +249,19 @@ def cmd_scan(args: argparse.Namespace) -> int:
     if target is None:
         data = report.build(None, config, [], started)
         for file in report.write(data, config.run_dir, config.formats):
-            say(f"  {file}")
-        say("No target was analyzed.")
+            good(f"Wrote {file}")
+        info("No target was analyzed.")
         return EXIT_OK
 
     if args.save_config:
-        say(f"Saved your choices to {save_choices(saved, config)}")
+        good(f"Saved your choices to {save_choices(saved, config)}")
     elif typed and wizard.yes_no("Save the API keys for next time (readable only by you)?"):
         settings.save({**saved, "api_keys": {**(saved.get("api_keys") or {}), **typed}})
 
     def on_event(event: str, tool: Tool, result: PhaseResult | None) -> None:
         live = sys.stdout.isatty()
         if event == "start" and live:
-            print(f"  {paint('RUNNING ', 'blue')} {tool.name:<26} limit {config.timeout_for(tool.id, tool.timeout)}s",
+            print(f"{mark('info')} {paint('RUNNING ', 'blue')} {tool.name:<26} limit {config.timeout_for(tool.id, tool.timeout)}s",
                   end="\r", flush=True)
         elif event == "end":
             say(("\033[K" if live else "") + phase_line(result))
@@ -264,10 +269,10 @@ def cmd_scan(args: argparse.Namespace) -> int:
     manager = PhaseManager(tools, target, config, on_event)
     if args.resume:
         try:
-            say(f"Continuing: {manager.load()} phases were already finished.")
+            info(f"Continuing: {manager.load()} phases were already finished.")
         except (ValueError, KeyError, TypeError) as exc:
             raise UsageError(f"cannot continue {args.resume}: {exc}") from exc
-    say(f"\nScanning {target.path.name} ({target.sha256[:12]}…)\n")
+    info(f"Scanning {target.path.name} ({target.sha256[:12]}…)")
     previous = signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
         results = manager.run()
@@ -282,11 +287,11 @@ def cmd_scan(args: argparse.Namespace) -> int:
     files = report.write(data, config.run_dir, config.formats)
 
     say("\n" + "   ".join(paint(f"{s.capitalize()} {data['summary'][s]}", SEVERITY_COLOUR[s]) for s in SEVERITIES))
-    say(", ".join(f"{n} {s.lower()}" for s, n in sorted(data["statuses"].items())) + "\n")
+    info("Phases: " + ", ".join(f"{n} {s.lower()}" for s, n in sorted(data["statuses"].items())))
     for file in files:
-        say(f"  {file}")
+        good(f"Wrote {file}")
     if manager.interrupted:
-        say(f"\nInterrupted. Continue with: argus scan {target.path} --resume {config.run_dir}")
+        warn(f"Interrupted. Continue with: argus scan {target.path} --resume {config.run_dir}")
         return EXIT_INTERRUPTED
     return report.exit_code(data, config.fail_on)
 
@@ -326,10 +331,10 @@ def cmd_versions(args: argparse.Namespace) -> int:
 
 
 def cmd_install(args: argparse.Namespace) -> int:
-    say(f"Installing into {proc.tools_home()}")
+    info(f"Installing into {proc.tools_home()}")
     failed = installer.install(args.names, args.update, args.dry_run)
     if failed:
-        say(f"\nNot installed: {', '.join(failed)}. Their phases will be skipped, and the report will say so.")
+        warn(f"Not installed: {', '.join(failed)}. Their phases will be skipped, and the report will say so.")
     return EXIT_ERROR if failed else EXIT_OK
 
 
@@ -343,10 +348,10 @@ def cmd_patch(args: argparse.Namespace) -> int:
         try:
             wizard.ask_authorization()
         except wizard.Declined:
-            say(paint("Stopped. Nothing was changed.", "yellow"))
+            warn("Stopped. Nothing was changed.")
             return EXIT_ERROR
     path = patch.patch(args.file, args.output, args.debuggable, args.gadget, args.sign_only)
-    say(f"Wrote {path}. Remove the original app from the device before you install it.")
+    good(f"Wrote {path}. Remove the original app from the device before you install it.")
     return EXIT_OK
 
 
@@ -360,24 +365,37 @@ def cmd_mobsf(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_console(args: argparse.Namespace) -> int:
+    from .console import Console  # it imports this module
+
+    return Console().start(args.quiet, args.resource, args.execute)
+
+
+def dispatch(args: argparse.Namespace) -> int:
+    commands = {"console": cmd_console, "scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install,
+                "mobsf": cmd_mobsf, "device": cmd_device, "patch": cmd_patch}
+    return commands[args.command](args)
+
+
+# What a user can cause and should read as one line, not a traceback.
+EXPECTED = (UsageError, settings.ConfigError, archive.InvalidTarget, installer.InstallError, mobsf_server.ServerError,
+            ToolError, ToolTimeout)
+
+
 def main(argv: list[str] | None = None) -> int:
     proc.activate_tools_path()
-    argv = list(sys.argv[1:] if argv is None else argv)
-    args = parser().parse_args(argv or ["scan"])
-    commands = {"scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install,
-                "mobsf": cmd_mobsf, "device": cmd_device, "patch": cmd_patch}
+    args = parser().parse_args((sys.argv[1:] if argv is None else argv) or ["console"])
     try:
-        return commands[args.command](args)
-    except (UsageError, settings.ConfigError, archive.InvalidTarget, installer.InstallError,
-            mobsf_server.ServerError, ToolError, ToolTimeout) as exc:
-        print(f"argus: {exc}", file=sys.stderr)
+        return dispatch(args)
+    except EXPECTED as exc:
+        print(f"[-] argus: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except EOFError:
-        print("argus: no answer was given; use --non-interactive --authorized in scripts", file=sys.stderr)
+        print("[-] argus: no answer was given; use --non-interactive --authorized in scripts", file=sys.stderr)
         return EXIT_ERROR
     except KeyboardInterrupt:
         proc.kill_active()
-        print("\nargus: stopped", file=sys.stderr)
+        print("\n[!] argus: stopped", file=sys.stderr)
         return EXIT_INTERRUPTED
     except BrokenPipeError:
         sys.stderr.close()

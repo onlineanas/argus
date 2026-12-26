@@ -130,6 +130,7 @@ class MarianaTrench(Tool):
     url = "https://github.com/facebook/mariana-trench"
     summary = "Follow untrusted input to dangerous calls, using the APK and the JADX source"
     timeout = 1800
+    needs = ("jadx",)
     binaries = ("mariana-trench",)
     version_args = ("--help",)
     latest = "pypi:mariana-trench"

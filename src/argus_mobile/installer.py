@@ -23,7 +23,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import proc, versions
-from .ui import paint, say
+from .ui import bad, good, info, say
 
 ARM = platform.machine() in ("aarch64", "arm64")
 GITHUB = "https://github.com"
@@ -72,9 +72,9 @@ def download(url: str, dest: Path) -> Path:
 def unpack(archive: Path, dest: Path) -> None:
     if zipfile.is_zipfile(archive):
         with zipfile.ZipFile(archive) as zf:
-            for info in zf.infolist():
-                out = Path(zf.extract(info, dest))
-                if (mode := info.external_attr >> 16 & 0o777) and out.is_file():
+            for member in zf.infolist():
+                out = Path(zf.extract(member, dest))
+                if (mode := member.external_attr >> 16 & 0o777) and out.is_file():
                     out.chmod(mode)
     else:
         with tarfile.open(archive) as tf:
@@ -455,19 +455,19 @@ def install(names: list[str], update: bool = False, dry_run: bool = False) -> di
             newest = versions.latest(recipe.source) if update and recipe.source else None
             if not update or (recipe.source and not (newest and versions.key(have) < versions.key(newest))):
                 note = "latest version unknown, left alone" if update and recipe.source and not newest else "already installed"
-                say(f"  {paint('ok', 'green'):<6} {name} {have} ({note})")
+                good(f"{name} {have} ({note})")
                 continue
         if dry_run:
-            say(f"  would {'update' if have else 'install'} {name}")
+            info(f"would {'update' if have else 'install'} {name}")
             continue
-        say(f"  ...    {name}")
+        info(f"Installing {name} …")
         try:
             state[name] = recipe.install()
         except (InstallError, OSError, ValueError, tarfile.TarError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
             failed[name] = str(exc)
-            say(f"  {paint('failed', 'red')} {name}: {exc}")
+            bad(f"{name}: {exc}")
             continue
         _state_file().parent.mkdir(parents=True, exist_ok=True)
         _state_file().write_text(json.dumps(state, indent=1))
-        say(f"  {paint('ok', 'green'):<6} {name} {state[name]}")
+        good(f"{name} {state[name]}")
     return failed

@@ -26,6 +26,7 @@ class Tool:
     network: ClassVar[bool] = False  # talks to an outside service
     api_key: ClassVar[str] = ""  # name of the key it cannot run without
     opt_in: ClassVar[bool] = False
+    needs: ClassVar[tuple[str, ...]] = ()  # phases whose output it reads; `use` in the console runs them first
     hint: ClassVar[str] = ""
 
     def binary(self) -> str | None:

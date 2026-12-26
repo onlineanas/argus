@@ -18,6 +18,9 @@ def isolated(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("ARGUS_HOME", str(home / "tools"))
     for name in ("MOBSF", "VIRUSTOTAL", "KOODOUS", "PITHUS", "APPSWEEP"):
         monkeypatch.delenv(f"ARGUS_{name}_API_KEY", raising=False)
+    # Set on GitHub's machines, for example.
+    for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "GHIDRA_HOME", "IDA_HOME", "NO_COLOR"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

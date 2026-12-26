@@ -5,7 +5,7 @@ from __future__ import annotations
 from . import archive, devices, settings
 from .model import RunConfig, Target
 from .tools.base import Tool
-from .ui import ask, ask_secret, paint, say, yes_no
+from .ui import ask, ask_secret, bad, good, info, paint, say, warn, yes_no
 
 
 class Declined(Exception):
@@ -20,7 +20,7 @@ def ask_target() -> Target | None:
             return None
         if kind in ("apk", "ipa"):
             break
-        say("  Please type apk, ipa or skip.")
+        warn("Please type apk, ipa or skip.")
     while True:
         path = ask(f"Path to the {kind.upper()} file (or skip)").strip("'\"")
         if path.lower() == "skip":
@@ -30,16 +30,16 @@ def ask_target() -> Target | None:
         try:
             target = archive.inspect(path, kind)
         except archive.InvalidTarget as exc:
-            say(paint(f"  {exc}", "red"))
+            bad(str(exc))
             continue
-        say(paint(f"  {target.platform}: {target.app_id or 'no app id'} {target.version}", "green"))
+        good(f"{target.platform}: {target.app_id or 'no app id'} {target.version}")
         return target
 
 
 def ask_authorization() -> None:
     """Step 2."""
     say()
-    say("Testing an app without permission is illegal in most countries.")
+    warn("Testing an app without permission is illegal in most countries.")
     if not yes_no("I confirm I am authorized to test this application"):
         raise Declined()
 
@@ -50,7 +50,7 @@ def ask_dynamic(target: Target, config: RunConfig, wanted: str | None = None) ->
     config.dynamic = yes_no(f"Is a {kind} connected right now for dynamic analysis?")
     if config.dynamic:
         note = devices.confirm(target.platform, config, wanted)
-        say(paint(f"  {note}", "green" if config.device else "yellow"))
+        (good if config.device else warn)(note)
 
 
 def ask_network(target: Target, tools: list[Tool], config: RunConfig) -> dict[str, str]:
@@ -100,7 +100,7 @@ def ask_phases(target: Target, tools: list[Tool], config: RunConfig) -> None:
         for item in answer:
             tool = by_number.get(item) or next((t for t in choices if t.id == item.lower()), None)
             if tool is None:
-                say(paint(f"  {item} is not in the list", "red"))
+                bad(f"{item} is not in the list")
             else:
                 chosen ^= {tool.id}
     config.disabled |= {t.id for t in choices if t.id not in chosen and not t.opt_in}
@@ -113,13 +113,14 @@ def ask_timeouts(target: Target, tools: list[Tool], config: RunConfig) -> None:
     chosen = [t for t in applicable(target, tools, config)
               if t.id not in config.disabled and t.is_installed() and (not t.opt_in or t.id in config.enabled)]
     budget = sum(config.timeout_for(t.id, t.timeout) for t in chosen)
-    say(f"\n  {len(chosen)} phases, at most {budget // 60} minutes in total. Most finish far sooner.")
+    say()
+    info(f"{len(chosen)} phases, at most {budget // 60} minutes in total. Most finish far sooner.")
     while answer := ask("Time limit: Enter keeps the defaults, 600 sets all, ghidra=1800 sets one"):
         try:
             apply_timeout(config, answer, {t.id for t in tools})
-            say(paint("  Set. Add another, or press Enter to continue.", "dim"))
+            good("Set. Add another, or press Enter to continue.")
         except ValueError as exc:
-            say(paint(f"  {exc}", "red"))
+            bad(str(exc))
 
 
 def apply_timeout(config: RunConfig, text: str, known: set[str]) -> None:
@@ -147,4 +148,4 @@ def ask_formats(config: RunConfig) -> None:
         if wanted <= set(settings.FORMATS):
             config.formats = [f for f in settings.FORMATS if f == "md" or f in wanted]
             return
-        say("  Please choose from html, json, sarif, all or none.")
+        warn("Please choose from html, json, sarif, all or none.")

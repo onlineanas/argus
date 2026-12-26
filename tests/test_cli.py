@@ -78,7 +78,7 @@ def test_bad_input_exits_one_and_runs_nothing(apk, args, capsys):
         code = exc.code
         assert code == 2 and "--timeout" in args
         return
-    assert code == 1 and capsys.readouterr().err.startswith("argus: ")
+    assert code == 1 and capsys.readouterr().err.startswith("[-] argus: ")
     assert not Path("out").exists()
 
 
@@ -117,7 +117,7 @@ def test_second_run_into_the_same_folder_replaces_the_report(apk):
 
 def test_wizard_whole_run(apk, answers):
     left = answers("banana", "apk", "/nope.apk", f"'{apk}'", "maybe", "yes", "no", "no", "2 bogus", "", "abc", "120", "", "json")
-    assert cli.main([]) == 2
+    assert cli.main(["scan"]) == 2
     assert left == []
     data = json.loads(next(Path("argus-results").glob("*/report.json")).read_text())
     status = {p["id"]: p["status"] for p in data["phases"]}
@@ -127,13 +127,13 @@ def test_wizard_whole_run(apk, answers):
 
 def test_wizard_declined_authorization_writes_nothing(apk, answers):
     answers("apk", str(apk), "no")
-    assert cli.main([]) == 1
+    assert cli.main(["scan"]) == 1
     assert not Path("argus-results").exists()
 
 
 def test_wizard_skip(answers):
     answers("skip")
-    assert cli.main([]) == 0
+    assert cli.main(["scan"]) == 0
 
 
 def test_wizard_does_not_ask_what_flags_answered(apk, answers):
@@ -144,7 +144,7 @@ def test_wizard_does_not_ask_what_flags_answered(apk, answers):
 
 def test_closed_input_is_a_clear_error(monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda *_: (_ for _ in ()).throw(EOFError()))
-    assert cli.main([]) == 1 and "--non-interactive" in capsys.readouterr().err
+    assert cli.main(["scan"]) == 1 and "--non-interactive" in capsys.readouterr().err
 
 
 class Net(Tool):

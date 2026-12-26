@@ -24,14 +24,41 @@ def say(text: str = "") -> None:
     print(text, flush=True)
 
 
+# Every line of progress starts with one of these, so a log can be read, or searched, at a glance.
+MARKS = {"info": ("[*]", "blue"), "good": ("[+]", "green"), "bad": ("[-]", "red"), "warn": ("[!]", "yellow")}
+STATUS_MARK = {Status.SUCCESS: "good", Status.FAILED: "bad", Status.TIMEOUT: "warn",
+               Status.SKIPPED: "info", Status.DISABLED: "info"}
+
+
+def mark(kind: str) -> str:
+    sign, colour = MARKS[kind]
+    return paint(sign, colour, "bold")
+
+
+def info(text: str) -> None:
+    say(f"{mark('info')} {text}")
+
+
+def good(text: str) -> None:
+    say(f"{mark('good')} {text}")
+
+
+def bad(text: str) -> None:
+    say(f"{mark('bad')} {text}")
+
+
+def warn(text: str) -> None:
+    say(f"{mark('warn')} {text}")
+
+
 def ask(question: str, default: str = "") -> str:
     suffix = f" [{default}]" if default else ""
-    answer = input(f"{paint('?', 'blue', 'bold')} {question}{paint(suffix, 'dim')}: ").strip()
+    answer = input(f"{paint('[?]', 'blue', 'bold')} {question}{paint(suffix, 'dim')}: ").strip()
     return answer or default
 
 
 def ask_secret(question: str) -> str:
-    return getpass.getpass(f"? {question}: ").strip()
+    return getpass.getpass(f"[?] {question}: ").strip()
 
 
 def yes_no(question: str, default: bool = False) -> bool:
@@ -51,4 +78,4 @@ def phase_line(result: PhaseResult) -> str:
     if len(detail) > 110:
         detail = detail[:107] + "..."
     took = f"{result.duration_s:>6.1f}s" if result.duration_s else " " * 7
-    return f"  {label} {result.name:<26} {took}  {paint(detail, 'dim') if result.reason else detail}"
+    return f"{mark(STATUS_MARK[result.status])} {label} {result.name:<26} {took}  {paint(detail, 'dim') if result.reason else detail}"
