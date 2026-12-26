@@ -482,7 +482,8 @@ def mobsf_summary(report: dict[str, Any]) -> dict[str, Any]:
     permissions = report.get("permissions") if isinstance(report.get("permissions"), dict) else {}
     return {
         "score": appsec.get("security_score"), "version": str(report.get("version", "")),
-        "urls": flat(rows(report.get("urls")), "urls"), "emails": flat(rows(report.get("emails")), "emails"),
+        # In iOS programs MobSF also takes names from the code, such as "Data:block:", for addresses.
+        "urls": [u for u in flat(rows(report.get("urls")), "urls") if "://" in u["value"]], "emails": flat(rows(report.get("emails")), "emails"),
         "trackers": [{"name": str(t.get("name", "")), "categories": str(t.get("categories", ""))}
                      for t in rows(trackers.get("trackers")) if isinstance(t, dict)],
         "tracker_database": trackers.get("total_trackers"),

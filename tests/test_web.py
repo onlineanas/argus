@@ -380,7 +380,7 @@ def test_command_output_is_shown(core):
 
 def test_mobsf_summary_survives_odd_reports():
     assert mobsf_summary({})["urls"] == []
-    out = mobsf_summary({"appsec": {"security_score": 41}, "urls": [{"urls": ["http://a.b"], "path": "x.java"}, None], "trackers": {"trackers": [{"name": "T"}]},
+    out = mobsf_summary({"appsec": {"security_score": 41}, "urls": [{"urls": ["http://a.b", "Data:block:"], "path": "x.java"}, None], "trackers": {"trackers": [{"name": "T"}]},
                          "domains": {"a.b": {"bad": "yes", "geolocation": None}}, "permissions": {"P": {"status": "normal"}}})
     assert out["score"] == 41 and out["urls"] == [{"value": "http://a.b", "path": "x.java"}] and out["domains"][0]["bad"]
 

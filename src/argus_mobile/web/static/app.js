@@ -518,7 +518,7 @@ const TABS = {
     return box;
   },
 
-  files({ url, state }) { return fileViewer(url, state.file); },
+  files({ url, scan, state }) { return fileViewer(url, state.file, scan.platform === "ios" ? "unpacked holds the app's own files, ipsw the class list of its program." : "jadx holds the decompiled Java source, apktool the resources and smali code."); },
 
   mobsf({ url }) {
     const box = h("div", { class: "stack" }, h("p", { class: "muted" }, "Loading"));
@@ -632,7 +632,7 @@ function code(text, kind, focus) {
   return pre;
 }
 
-function fileViewer(url, state) {
+function fileViewer(url, state, hint) {
   const side = h("div", { class: "side" }), view = h("div", { class: "view" });
   const say = (title, text) => view.replaceChildren(empty(title, text));
   async function read(path, line) {
@@ -672,7 +672,7 @@ function fileViewer(url, state) {
     } catch (error) { side.replaceChildren(empty(error.message, "")); }
   } }, search, h("button", { class: "btn" }, "Search"));
   search.addEventListener("search", () => { if (!search.value) all(); });
-  if (state.view) read(...state.view); else say("Choose a file", "jadx holds the decompiled Java source, apktool the resources and smali code.");
+  if (state.view) read(...state.view); else say("Choose a file", hint);
   all();
   return h("section", { class: "panel viewer" }, h("header", null, form), h("div", { class: "split" }, side, view));
 }
