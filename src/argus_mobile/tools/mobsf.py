@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 
+from .. import identify
 from ..http import Service, is_local
 from ..model import Finding, PhaseResult, PhaseSkipped, RunConfig, Skip, Target, ToolError
 from .base import Tool
@@ -99,6 +100,8 @@ class Mobsf(Tool):
                     masvs=str(meta.get("masvs") or "").upper(), cwe=str(meta.get("cwe") or "").partition(":")[0],
                 )
         for secret in report.get("secrets") or []:
+            if identify.is_symbol(str(secret)):
+                continue
             found = Finding("mobsf-secret", "Possible hardcoded secret", "low", evidence=str(secret)[:300], secret=True,
                             description="MobSF matched the name of this string or its shape. Many matches are harmless.")
             out[f"secret-{len(out)}"] = found

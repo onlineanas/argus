@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
-from .. import axml
+from .. import axml, identify
 from ..model import Finding, PhaseResult, RunConfig, Target
 from ..tools.base import Tool
 
@@ -201,6 +201,8 @@ def scan_bytes(name: str, data: bytes) -> list[tuple[str, str, str, str, str]]:
                 or not (re.search(rb"[A-Z]", value) and re.search(rb"[a-z]", value))
                 or len(re.findall(rb"\d", value)) < 3 or entropy(value) < 4.3
                 or any(value in seen or seen in value for seen in hits)):
+            continue
+        if identify.is_symbol(value.decode("ascii", "replace")):
             continue
         add("high-entropy", "High-entropy string", "low", value, match.start())
         found += 1

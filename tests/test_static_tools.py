@@ -290,7 +290,7 @@ json.dump({'data': [
   {'file': root + '/assets/www/jquery.js', 'results': [{'component': 'jquery', 'version': '2.1.4', 'vulnerabilities': [
       bug('medium', '3.10.0', CVE=['CVE-2020-1']), bug('low', '3.9.0', githubID='GHSA-x')]}]},
   {'file': root + '/assets/www/copy.js', 'results': [{'component': 'jquery', 'version': '2.1.4', 'vulnerabilities': [bug('medium', '3.10.0')]}]},
-  {'file': root + '/assets/www/angular.js', 'results': [{'component': 'angularjs', 'version': '1.5.0', 'vulnerabilities': [bug('high', None)]}]},
+  {'file': root + '/assets/www/angular.js', 'results': [{'component': 'angularjs', 'version': '1.5.0', 'vulnerabilities': [bug('high', None), bug('low', '1.999')]}]},
   {'file': root + '/assets/www/safe.js', 'results': [{'component': 'vue', 'version': '3.5.0'}]}]},
   open(args[args.index('--outputpath') + 1], 'w'))
 sys.exit(13)""")

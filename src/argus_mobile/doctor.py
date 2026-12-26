@@ -151,7 +151,7 @@ def check_setup() -> list[Result]:
             results.append(Result("good", "Settings", str(path) if path.exists() else "none yet; the defaults apply"))
     except settings.ConfigError as exc:
         results.append(Result("bad", "Settings", str(exc), "correct or delete that file"))
-    if os.environ.get("SUDO_USER"):
+    if os.environ.get("SUDO_USER") and os.geteuid() == 0:
         results.append(Result("warn", "User", "started with sudo, so root's own tools and settings are used", "run argus without sudo"))
     return results
 

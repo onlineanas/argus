@@ -315,3 +315,14 @@ def test_topics_are_complete():
         finding = Finding("x", topic.title, "low", cwe=topic.cwe, masvs=topic.masvs)
         assert owasp.label(finding) in owasp.TOP10, topic.id
         assert topic.impact.endswith(".") and topic.fix.endswith(".")
+
+
+def test_compiled_names_are_not_random_strings():
+    import base64
+    import random
+
+    for name in ("_TtC7DVIA_v221JailbreakTestingViewController", "N5realm5_impl18TransactLogHandlerE", "s10Foundation4DataV", "_ZN5realm4util"):
+        assert identify.is_symbol(name), name
+    rng = random.Random(1)
+    keys = [base64.b64encode(rng.randbytes(30)).decode() for _ in range(5000)]
+    assert sum(map(identify.is_symbol, keys)) < 10

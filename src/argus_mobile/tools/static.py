@@ -555,7 +555,7 @@ class Retire(Tool):
         findings = []
         for (component, version), (places, problems) in sorted(libraries.items()):
             levels = [self.LEVELS.get(p.get("severity", ""), "low") for p in problems]
-            fixed = [p["below"] for p in problems if p.get("below")]
+            fixed = [b for p in problems if (b := p.get("below")) and "999" not in b]  # 1.999 stands for "every 1.x"
             findings.append(Finding(
                 f"retire-{component}", f"JavaScript library with known vulnerabilities: {component} {version}",
                 min(levels, key=("high", "medium", "low").index), location=locations(sorted(places)),

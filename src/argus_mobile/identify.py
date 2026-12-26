@@ -174,6 +174,18 @@ def is_label(name: str) -> bool:
     return bool(_LABEL & set(words(name)))
 
 
+def is_symbol(value: str) -> bool:
+    """Compiled Swift and C++ names, which look random but carry the length of each word: _TtC7DVIA_v2, N5realm, s10Foundation."""
+    if re.match(r"_?(TtC|TtP|ZN|ZG)[A-Z]*\d", value):
+        return True
+    found = 0
+    for number in re.finditer(r"(?<!\d)\d{1,2}", value):
+        word = value[number.end():number.end() + int(number.group())]
+        if len(word) == int(number.group()) and re.fullmatch(r"_?[A-Za-z][a-z]{3,}([A-Z][a-z]*)*", word):
+            found += len(word)
+    return found >= 10 or found >= 5 and bool(re.match(r"[a-zA-Z]{0,2}\d", value))
+
+
 def google(name: str, context: str) -> Kind:
     for text, confidence in ((name, "likely"), (context, "guess")):
         for pattern, service, severity, why in GOOGLE:
