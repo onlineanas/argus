@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-26)
 
 ### Phase engine and built-in checks
 
@@ -39,3 +39,10 @@
 
 - Static: ipsw (class-dump and entitlements), rcodesign, radare2, TruffleHog, Ghidra and MobSF, all on Linux
 - On a jailbroken device over USB: Frida with a pinning bypass, objection, RMS and bagbak
+
+### Installers and documentation
+
+- `install-kali.sh`, `install-ubuntu.sh` and `install-parrot.sh`, tested from a clean system on Kali, Ubuntu 22.04, Ubuntu 24.04 and Parrot
+- Works around objection 1.12.5 not starting on Python 3.10, and installs the Pango library APKHunt needs
+- mobsfscan no longer reads bundled libraries, which made it slow
+- Tests that run the real tools on sample apps, a record of what was tested, guides, a demo and a sample report

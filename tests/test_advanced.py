@@ -110,7 +110,7 @@ def test_bad_tool_definitions_are_explained(spec):
 
 
 def test_every_phase_is_described():
-    """TC-24: license, tier and purpose are known for every tool."""
+    """License, tier and purpose are known for every tool."""
     tools = registry()
     assert len({t.id for t in tools}) == len(tools) >= 30
     for tool in tools:

@@ -260,7 +260,16 @@ def mobsfscan() -> str:
 
 def frida() -> str:
     names = ("frida", "frida-ps", "frida-ls-devices", "frida-trace", "objection", "mitmproxy", "mitmdump", "mitmweb")
-    return pip_version(venv("frida", "frida-tools", "objection", "mitmproxy", commands=names), "frida-tools")
+    folder = venv("frida", "frida-tools", "objection", "mitmproxy", commands=names)
+    if sys.version_info < (3, 11):
+        # objection 1.12.5 accepts Python 3.10 but imports tomllib, which arrived in 3.11. tomli is the same code.
+        run(folder / "bin" / "pip", "install", "-q", "tomli")
+        site = next((folder / "lib").glob("python3*/site-packages"))
+        (site / "tomllib.py").write_text("from tomli import TOMLDecodeError, load, loads  # noqa: F401\n")
+    for command in ("frida", "objection", "mitmdump"):
+        if "Traceback" in (text := proc.quick([str(folder / "bin" / command), "--help"], 60)):
+            raise InstallError(f"{command} does not start: {text.strip().splitlines()[-1]}")
+    return pip_version(folder, "frida-tools")
 
 
 def drozer() -> str:

@@ -43,7 +43,10 @@ class Tool:
             return None
         if known := proc.installed_version(self.id):
             return known
-        lines = [ln for ln in proc.quick([path, *self.version_args]).splitlines() if "JAVA" not in ln]
+        text = proc.quick([path, *self.version_args])
+        if "Traceback (most recent call last)" in text:
+            return None  # the numbers in a crash are not a version
+        lines = [ln for ln in text.splitlines() if "JAVA" not in ln]
         match = re.search(r"\d+(?:\.\d+)+", "\n".join(lines))
         return match.group(0) if match else None
 

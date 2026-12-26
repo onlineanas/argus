@@ -296,6 +296,7 @@ class Objection(DynamicTool):
     timeout = 180
     binaries = ("objection",)
     latest = "pypi:objection"
+    version_args = ("version",)
     COMMANDS = {
         "android": ("env", "android hooking list activities", "android keystore list"),
         "ios": ("env", "ios keychain dump", "ios cookies get", "ios nsuserdefaults get"),

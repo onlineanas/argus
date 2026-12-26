@@ -88,7 +88,7 @@ def scan(tmp_path, apk):
 
 
 def test_no_device_means_no_dynamic_phase(adb, scan):
-    """TC-12 to TC-14: nothing on the device is touched."""
+    """TC-08: nothing on the device is touched."""
     for result in (*scan(*dynamic.DYNAMIC, device=None), *scan(*dynamic.DYNAMIC, dynamic_on=False)):
         assert result.status is Status.SKIPPED
         assert result.code in ("SKIPPED_NO_DEVICE", "SKIPPED_NOT_OPTED_IN")

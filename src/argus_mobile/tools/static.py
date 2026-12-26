@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import archive, proc
 from ..model import Finding, PhaseResult, PhaseSkipped, RunConfig, Target, ToolError
 from .base import Tool
-from .common import fresh, is_library, json_lines, last_json, local_copy, locations, merge, read_json, sources, unpacked
+from .common import fresh, is_library, json_lines, last_json, local_copy, locations, merge, own_code, read_json, sources, unpacked
 
 
 def log(config: RunConfig, tool: Tool) -> Path:
@@ -136,7 +136,8 @@ class Quark(Tool):
 
     def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
         out = fresh(config.workdir(self.id)) / "quark.json"
-        proc.run([self.binary(), "-a", str(target.path), "-s", "-o", str(out)], timeout, log(config, self))
+        # It leaves a log in the current folder.
+        proc.run([self.binary(), "-a", str(target.path), "-s", "-o", str(out)], timeout, log(config, self), out.parent)
         data = read_json(out, self.name)
         findings = []
         for crime in data.get("crimes", []):
@@ -172,7 +173,7 @@ class Mobsfscan(Tool):
         out = fresh(config.workdir(self.id)) / "mobsfscan.json"
         # It runs semgrep, which lives beside it in the same environment.
         path = os.pathsep.join([str(Path(os.path.realpath(self.binary())).parent), os.environ.get("PATH", "")])
-        proc.run([self.binary(), "--json", "-o", str(out), str(root)], timeout, log(config, self), ok=(0, 1),
+        proc.run([self.binary(), "--json", "-o", str(out), *map(str, own_code(root))], timeout, log(config, self), ok=(0, 1),
                  env={"PATH": path, "SEMGREP_SEND_METRICS": "off", "SEMGREP_ENABLE_VERSION_CHECK": "0"})
         data = read_json(out, self.name)
         if any(isinstance(e, str) and "semgrep not found" in e for e in data.get("errors", [])):

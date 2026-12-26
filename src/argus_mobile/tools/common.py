@@ -23,6 +23,28 @@ def is_library(path: str) -> bool:
     return bool(_LIBRARY.search(path))
 
 
+def own_code(root: Path) -> list[Path]:
+    """The fewest folders and files under ``root`` that leave out bundled libraries, or all of it if that is everything.
+
+    Source scanners spend most of their time on libraries, whose results rank as information anyway.
+    """
+
+    def walk(folder: Path) -> tuple[list[Path], bool]:
+        kept, whole = [], True
+        for child in sorted(folder.iterdir()):
+            if is_library(f"{child.relative_to(root)}/"):
+                whole = False
+            elif child.is_dir():
+                inner, complete = walk(child)
+                kept += inner
+                whole = whole and complete
+            else:
+                kept.append(child)
+        return ([folder] if whole and kept else kept), whole
+
+    return walk(root)[0] or [root]
+
+
 def read_json(path: Path, tool: str) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8", errors="replace"))

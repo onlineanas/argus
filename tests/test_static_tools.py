@@ -11,6 +11,7 @@ from argus_mobile import archive, installer
 from argus_mobile.manager import PhaseManager
 from argus_mobile.model import RunConfig, Status
 from argus_mobile.tools import registry, static
+from argus_mobile.tools.common import own_code
 
 
 def by_id(result):
@@ -19,7 +20,7 @@ def by_id(result):
 
 
 def test_every_missing_tool_is_skipped_with_a_hint(monkeypatch, tmp_path, apk):
-    """TC-10, TC-25 and T40: with nothing installed the built-in checks still work."""
+    """TC-10 and T40: with nothing installed the built-in checks still work."""
     monkeypatch.setenv("PATH", str(tmp_path))
     config = RunConfig(run_dir=tmp_path, authorized=True)
     out = {r.id: r for r in PhaseManager(registry(), archive.inspect(apk), config).run()}
@@ -262,3 +263,17 @@ def test_every_installable_phase_has_a_recipe():
 
 def test_json_helpers():
     assert json.dumps(list(static.json_lines('x\n{"a": 1}\n{bad\n'))) == '[{"a": 1}]'
+
+
+def test_own_code_leaves_libraries_out(tmp_path):
+    for name in ("com/bank/a/A.java", "com/bank/B.java", "com/google/gms/G.java", "org/x/X.java", "androidx/Y.java"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).touch()
+    assert own_code(tmp_path) == [tmp_path / "com/bank", tmp_path / "org"]
+    assert own_code(tmp_path / "org") == [tmp_path / "org"]
+
+
+def test_own_code_scans_everything_when_there_is_only_library_code(tmp_path):
+    (tmp_path / "androidx").mkdir()
+    (tmp_path / "androidx" / "Y.java").touch()
+    assert own_code(tmp_path) == [tmp_path]
