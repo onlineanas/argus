@@ -102,7 +102,8 @@ packages=(python3 python3-venv ca-certificates)
 if [ "$MINIMAL" = 0 ]; then
   # APKHunt draws PDFs with Pango and does not start without it.
   packages+=(git default-jre-headless apksigner zipalign adb libpangoft2-1.0-0)
-  if wants dynamic || wants advanced; then packages+=(nodejs npm); fi
+  # A newer Node.js, fetched where the system's is too old, needs libatomic.
+  if wants dynamic || wants advanced; then packages+=(nodejs npm libatomic1); fi
   # Docker's own packages (docker-ce) conflict with docker.io, so leave an existing Docker alone.
   if wants docker && ! command -v docker >/dev/null; then packages+=(docker.io); fi
 fi
