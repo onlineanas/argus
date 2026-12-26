@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "argus-mobile"
+description = "Guided mobile application penetration testing for Android APKs and iOS IPAs: many tools, one report."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Anas" }]
+dependencies = ["PyYAML>=5.4"]
+dynamic = ["version"]
+keywords = ["android-security", "ios-security", "mobile-pentest", "owasp-masvs", "apk-analysis", "ipa-analysis"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Information Technology",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "ruff>=0.4"]
+
+[project.urls]
+Homepage = "https://github.com/onlineanas/argus"
+Changelog = "https://github.com/onlineanas/argus/blob/main/CHANGELOG.md"
+
+[project.scripts]
+argus = "argus_mobile.cli:main"
+argus-mobile = "argus_mobile.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "argus_mobile.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+argus_mobile = ["data/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-m 'not slow'"
+markers = ["slow: runs real external tools; skipped unless selected with -m slow"]
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E501"]
