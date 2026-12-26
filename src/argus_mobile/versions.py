@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -38,11 +39,36 @@ def key(version: str) -> tuple[int, ...]:
 def _open(url: str, method: str = "GET") -> tuple[str, bytes]:
     request = urllib.request.Request(url, method=method, headers={"User-Agent": "argus-mobile"})
     with urllib.request.urlopen(request, timeout=TIMEOUT) as reply:
-        return reply.geturl(), reply.read(8 << 20) if method == "GET" else b""
+        return reply.geturl(), reply.read(64 << 20) if method == "GET" else b""
+
+
+def allows(spec: str | None, python: tuple[int, ...] = sys.version_info[:3]) -> bool:
+    """Whether a ``requires_python`` such as ``>=3.10,<4`` accepts this Python."""
+    for clause in (spec or "").replace(" ", "").split(","):
+        match = re.fullmatch(r"(>=|<=|==|!=|~=|>|<)([\d.]+)(\.\*)?", clause)
+        if not match:
+            continue
+        sign, wanted = match[1], tuple(int(n) for n in match[2].strip(".").split("."))
+        have = tuple(python[:len(wanted)]) if sign in ("==", "!=") or match[3] else tuple(python)
+        if not {">=": have >= wanted, "<=": have[:len(wanted)] <= wanted, ">": have[:len(wanted)] > wanted, "<": have < wanted,
+                "==": have == wanted, "!=": have != wanted,
+                "~=": have >= wanted and have[:len(wanted) - 1] == wanted[:-1]}[sign]:
+            return False
+    return True
 
 
 def pypi_latest(package: str) -> str:
-    return json.loads(_open(f"https://pypi.org/pypi/{package}/json")[1])["info"]["version"]
+    """The newest release that pip would install here. A newer one that needs another Python is no update."""
+    data = json.loads(_open(f"https://pypi.org/pypi/{package}/json")[1])
+    if allows(data["info"].get("requires_python")):
+        return data["info"]["version"]
+    usable = [v for v, files in data.get("releases", {}).items() if not re.search(r"[a-z]", v.replace("post", ""))
+              and any(not f.get("yanked") and allows(f.get("requires_python")) for f in files)]
+    return max(usable, key=key)
+
+
+def npm_latest(package: str) -> str:
+    return json.loads(_open(f"https://registry.npmjs.org/{package}/latest")[1])["version"]
 
 
 def github_latest(source: str) -> str:
@@ -54,8 +80,8 @@ def github_latest(source: str) -> str:
     repo, _, prefix = source.partition("@")
     try:
         url, _ = _open(f"https://github.com/{repo}/releases/latest", "HEAD")
-        if "/releases/tag/" in url:
-            return urllib.request.unquote(url.split("/releases/tag/", 1)[1])
+        if "/releases/tag/" in url and (tag := urllib.request.unquote(url.split("/releases/tag/", 1)[1])).startswith(prefix):
+            return tag
     except (urllib.error.URLError, OSError):
         pass
     done = subprocess.run(
@@ -77,9 +103,15 @@ def newest_tag(tags: Iterable[str]) -> str:
 def latest(source: str) -> str | None:
     kind, _, name = source.partition(":")
     try:
-        return {"pypi": pypi_latest, "github": github_latest}[kind](name)
+        return {"pypi": pypi_latest, "github": github_latest, "npm": npm_latest}[kind](name)
     except (urllib.error.URLError, OSError, ValueError, KeyError, subprocess.SubprocessError):
         return None
+
+
+def plain(version: str) -> str:
+    """``v1.5.7`` and ``Ghidra_12.2_build`` as people write them."""
+    match = re.search(r"\d+(?:[._]\d+)*(?:[-+.]?[A-Za-z0-9]+)*", version)
+    return re.sub(r"_[A-Za-z]\w*$", "", match.group(0)) if match else version
 
 
 def check(tools: Iterable[Tool], online: bool = True) -> list[VersionInfo]:
@@ -90,7 +122,7 @@ def check(tools: Iterable[Tool], online: bool = True) -> list[VersionInfo]:
         newest = latest(tool.latest) if online and tool.latest else None
         outdated = key(installed) < key(newest) if installed and newest and key(newest) else None
         if newest:
-            newest = re.sub(r"^\D*(?=\d)", "", newest)
+            newest = plain(newest)
         return VersionInfo(tool.id, tool.name, installed, newest, outdated)
 
     chosen = [t for t in tools if t.binaries]

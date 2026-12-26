@@ -17,7 +17,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, archive, cli, devices, proc, settings, wizard
+from . import __version__, archive, cli, devices, proc, settings, updates, wizard
 from .model import SEVERITIES, RunConfig, Target
 from .tools import registry
 from .tools.base import Tool
@@ -78,6 +78,8 @@ def options() -> dict[str, Option]:
         "FAIL_ON": Option("high", True, "Lowest severity that counts as a failed check", "|".join((*SEVERITIES, "none"))),
         "MIN_SDK": Option("24", True, "Report Android apps that install below this SDK level", "number"),
         "REDACT": Option("yes", True, "Hide secrets in the reports", "bool"),
+        "UPDATES": Option("ask", True, "New releases when Argus starts: ask, auto (install them) or never (do not look)",
+                          "|".join(settings.UPDATES)),
         "MOBSF_URL": Option("http://127.0.0.1:8000", True, "Address of your MobSF server"),
         **{f"{name.upper()}_KEY": Option("", False, f"API key for {name}; leave out the value to type it unseen", "secret")
            for name in settings.API_KEYS},
@@ -103,6 +105,7 @@ class Console(cmd.Cmd):
         self.listed: list[Tool] = []  # what a number after `use` or `info` refers to
         self.run_dir: Path | None = None
         self.code = 0
+        self.check: updates.Check | None = None
         self.apply_settings()
 
     # -- starting and the prompt ------------------------------------------------------------------
@@ -114,6 +117,11 @@ class Console(cmd.Cmd):
         if not quiet:
             self.do_banner("")
         self.history(load=True)
+        self.check = cli.start_check({"updates": self.options["UPDATES"].value})
+        if self.check:
+            info("Checking for updates …")
+            self.check.wait(cli.UPDATE_WAIT)
+            self.announce()
         stop = False
         if resource:
             stop = self.feed(resource.read_text(encoding="utf-8").splitlines())
@@ -128,6 +136,22 @@ class Console(cmd.Cmd):
                 info("Interrupted. Type exit to leave.")
         self.history(load=False)
         return self.code
+
+    def announce(self) -> None:
+        """Tell what is new, once, as soon as the answer is there and no command is running."""
+        if self.check and self.check.found and not self.check.announced:
+            self.check.announced = True
+            try:
+                cli.offer_updates(self.check.found, {"updates": self.options["UPDATES"].value})
+            except (EOFError, KeyboardInterrupt):
+                say()
+            except cli.EXPECTED as exc:
+                bad(str(exc))
+
+    def postcmd(self, stop: bool, line: str) -> bool:
+        if not stop:
+            self.announce()
+        return stop
 
     def feed(self, lines: list[str]) -> bool:
         for line in (text.strip() for text in lines):
@@ -234,7 +258,7 @@ class Console(cmd.Cmd):
         for name, key in (("SKIP", "disabled"), ("ENABLE", "enabled"), ("FORMATS", "formats")):
             if saved.get(key):
                 value[name].value = ",".join(saved[key])
-        for name, key in (("TIMEOUT", "timeout"), ("MIN_SDK", "min_sdk"), ("MOBSF_URL", "mobsf_url")):
+        for name, key in (("TIMEOUT", "timeout"), ("MIN_SDK", "min_sdk"), ("MOBSF_URL", "mobsf_url"), ("UPDATES", "updates")):
             if saved.get(key):
                 value[name].value = str(saved[key])
         if limits := saved.get("phase_timeouts"):
@@ -625,7 +649,7 @@ class Console(cmd.Cmd):
         keys = {n: value[f"{n.upper()}_KEY"] for n in settings.API_KEYS if value[f"{n.upper()}_KEY"]}
         saved = {"external_tools": self.saved.get("external_tools"), "min_sdk": int(value["MIN_SDK"]),
                  "mobsf_url": value["MOBSF_URL"], "api_keys": keys,
-                 "options": {**(self.saved.get("options") or {}), "dynamic_seconds": int(value["DYNAMIC_SECONDS"])}}
+                 "updates": value["UPDATES"], "options": {**(self.saved.get("options") or {}), "dynamic_seconds": int(value["DYNAMIC_SECONDS"])}}
         return args, {k: v for k, v in saved.items() if v}
 
     def do_check(self, _arg: str) -> None:
@@ -698,6 +722,14 @@ class Console(cmd.Cmd):
         """versions [--offline]: compare installed tools with their latest release."""
         self.passed_on("versions", arg)
 
+    def do_update(self, arg: str) -> None:
+        """update [names] [--check]: look for new releases of MobSF, every tool and Argus, and install them if you agree."""
+        self.passed_on("update", arg)
+
+    def do_doctor(self, arg: str) -> None:
+        """doctor [--fix]: find missing or broken dependencies, say how to fix them, and repair broken tools."""
+        self.passed_on("doctor", arg)
+
     def do_install(self, arg: str) -> None:
         """install [names] [--update]: install tools or groups: core, docker, dynamic, advanced, all."""
         self.passed_on("install", arg)
@@ -762,7 +794,7 @@ class Console(cmd.Cmd):
             return
         for title, names in (
             ("Scanning", "set unset get save check run wizard"), ("Phases", "show search use back info enable disable"),
-            ("Results", "findings report load"), ("Tools and devices", "install versions device mobsf patch"),
+            ("Results", "findings report load"), ("Tools and devices", "install update versions doctor device mobsf patch"),
             ("Console", "help banner resource version clear exit"),
         ):
             self.heading(title)

@@ -80,6 +80,7 @@ class Rcodesign(Tool):
     platforms = ("ios",)
     license = "MPL-2.0"
     url = "https://github.com/indygreg/apple-platform-rs"
+    latest = "github:indygreg/apple-platform-rs@apple-codesign/"
     summary = "Who signed the app and with which hashes (codesign on Linux)"
     timeout = 120
     binaries = ("rcodesign",)
@@ -109,6 +110,7 @@ class Bagbak(DynamicTool):
     platforms = ("ios",)
     license = "MIT"
     url = "https://github.com/ChiChou/bagbak"
+    latest = "npm:bagbak"
     summary = "Copy the decrypted app from the jailbroken device, because App Store copies are encrypted"
     timeout = 900
     binaries = ("bagbak",)

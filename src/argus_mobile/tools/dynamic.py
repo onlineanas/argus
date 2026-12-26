@@ -446,6 +446,7 @@ class Rms(DynamicTool):
     name = "RMS"
     license = "GPL-3.0"
     url = "https://github.com/m0bilesecurity/RMS-Runtime-Mobile-Security"
+    latest = "npm:rms-runtime-mobile-security"
     summary = "Open the Runtime Mobile Security web interface and wait while you explore by hand"
     timeout = 900
     binaries = ("rms",)

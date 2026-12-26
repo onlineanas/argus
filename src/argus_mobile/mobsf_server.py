@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 import time
 
@@ -30,6 +31,29 @@ def running() -> bool:
     return bool(_docker("ps", "-q", "--filter", f"name=^{CONTAINER}$").strip())
 
 
+def image_version() -> str:
+    """The version of the downloaded image, which carries it only in MobSF's own source."""
+    text = _docker("run", "--rm", "--network", "none", "--entrypoint", "cat", IMAGE,
+                   "/home/mobsf/Mobile-Security-Framework-MobSF/mobsf/MobSF/init.py", ok=(0, 1))
+    match = re.search(r"^VERSION\s*=\s*['\"]([\d.]+)", text, re.M)
+    return match.group(1) if match else "latest"
+
+
+def renew() -> bool:
+    """Move a running server to the image that was just downloaded. False if none is running."""
+    if not running():
+        return False
+    used = _docker("inspect", "--format", "{{.Image}}", CONTAINER).strip()
+    if used == _docker("image", "inspect", "--format", "{{.Id}}", IMAGE).strip():
+        return True
+    private = "MOBSF_DOMAIN_MALWARE_SCAN=0" in _docker("inspect", "--format", "{{json .Config.Env}}", CONTAINER)
+    port = re.search(r":(\d+)$", str(settings.load().get("mobsf_url", "")))
+    say("    Restarting MobSF with the new version. The scans it held are gone; your Argus reports are not.")
+    stop()
+    start(int(port.group(1)) if port else 8000, online=not private)
+    return True
+
+
 def start(port: int = 8000, online: bool = False) -> None:
     url = f"http://127.0.0.1:{port}"
     saved = settings.load()
@@ -45,6 +69,7 @@ def start(port: int = 8000, online: bool = False) -> None:
     # The key travels in the environment, where other users cannot read it from the process list.
     _docker("run", "-d", "--name", CONTAINER, "-p", f"127.0.0.1:{port}:8000", "-e", "MOBSF_API_KEY", *private, IMAGE,
             env={"MOBSF_API_KEY": key}, limit=1800)
+    installer.record("mobsf", image_version())
     settings.save({**saved, "mobsf_url": url, "api_keys": {**(saved.get("api_keys") or {}), "mobsf": key}})
     say(f"Starting MobSF at {url} …")
     end = time.monotonic() + START_LIMIT

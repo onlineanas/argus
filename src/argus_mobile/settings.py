@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-import yaml
+try:
+    import yaml
+except ImportError:
+    raise SystemExit("[-] argus: the Python package PyYAML is missing. Fix: run the install script again, or: "
+                     f"{sys.executable} -m pip install PyYAML") from None
 
 API_KEYS = {
     "mobsf": "ARGUS_MOBSF_API_KEY",
@@ -15,9 +20,10 @@ API_KEYS = {
     "pithus": "ARGUS_PITHUS_API_KEY",
     "appsweep": "ARGUS_APPSWEEP_API_KEY",
 }
+UPDATES = ("ask", "auto", "never")  # what to do about new releases when Argus starts
 FORMATS = ("md", "html", "json", "sarif")
 KNOWN = {"timeout", "phase_timeouts", "offline", "dynamic", "api_keys", "disabled", "enabled", "formats", "min_sdk",
-         "mobsf_url", "options", "external_tools"}
+         "mobsf_url", "options", "external_tools", "updates"}
 
 
 class ConfigError(ValueError):
@@ -44,12 +50,14 @@ def load(path: Path | None = None) -> dict[str, Any]:
         raise ConfigError(f"{path} has unknown settings: {', '.join(sorted(map(str, unknown)))}")
     shapes = {"api_keys": dict, "phase_timeouts": dict, "options": dict, "disabled": list, "enabled": list,
               "formats": list, "external_tools": list, "offline": bool, "dynamic": bool, "timeout": int, "min_sdk": int,
-              "mobsf_url": str}
+              "mobsf_url": str, "updates": str}
     for key, shape in shapes.items():
         if data.get(key) is None:
             data.pop(key, None)
         elif not isinstance(data[key], shape):
             raise ConfigError(f"{path}: {key} must be a {shape.__name__}")
+    if data.get("updates", "ask") not in UPDATES:
+        raise ConfigError(f"{path}: updates must be one of {', '.join(UPDATES)}")
     return data
 
 

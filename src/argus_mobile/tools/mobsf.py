@@ -26,6 +26,7 @@ class Mobsf(Tool):
     tier = "mobsf"
     license = "GPL-3.0"
     url = "https://github.com/MobSF/Mobile-Security-Framework-MobSF"
+    latest = "github:MobSF/Mobile-Security-Framework-MobSF"
     summary = "Broad static analysis on a MobSF server"
     timeout = 900
     api_key = "mobsf"

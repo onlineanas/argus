@@ -20,6 +20,11 @@ def paint(text: str, *names: str) -> str:
     return f"\033[{';'.join(COLOURS[n] for n in names)}m{text}\033[0m"
 
 
+def at_terminal() -> bool:
+    """Whether a person can read and answer."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def say(text: str = "") -> None:
     print(text, flush=True)
 

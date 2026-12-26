@@ -425,6 +425,7 @@ class Ohmyg0sh(Tool):
     name = "ohmyg0sh"
     license = "MIT"
     url = "https://github.com/mathtechstudio/ohmyg0sh"
+    latest = "github:mathtechstudio/ohmyg0sh"
     summary = "Credential patterns for cloud, payment and developer services"
     timeout = 600
     binaries = ("ohmyg0sh",)

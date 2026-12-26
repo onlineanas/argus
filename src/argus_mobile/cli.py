@@ -15,12 +15,16 @@ from . import (
     archive,
     device_setup,
     devices,
+    doctor,
+    hints,
     installer,
     mobsf_server,
     patch,
     proc,
     report,
     settings,
+    ui,
+    updates,
     versions,
     wizard,
 )
@@ -28,9 +32,12 @@ from .manager import PhaseManager
 from .model import SEVERITIES, PhaseResult, RunConfig, Status, Target, ToolError, ToolTimeout
 from .tools import registry
 from .tools.base import Tool
-from .ui import SEVERITY_COLOUR, good, info, mark, paint, phase_line, say, warn
+from .ui import SEVERITY_COLOUR, bad, good, info, mark, paint, phase_line, say, warn
 
 EXIT_OK, EXIT_ERROR, EXIT_FINDINGS, EXIT_INTERRUPTED = 0, 1, 2, 130
+
+
+UPDATE_WAIT = 4  # seconds to wait for release servers before carrying on without them
 
 
 class UsageError(Exception):
@@ -93,6 +100,14 @@ def parser() -> argparse.ArgumentParser:
     i.add_argument("names", nargs="*", metavar="NAME", help="tools or groups: core (default), docker, dynamic, advanced, all")
     i.add_argument("--update", action="store_true", help="also update tools that have a newer release")
     i.add_argument("--dry-run", action="store_true", help="only show what would be done")
+    u = sub.add_parser("update", help="look for new releases of MobSF, every tool and Argus, and install them")
+    u.add_argument("names", nargs="*", metavar="NAME", help="only these; everything outdated when left out")
+    u.add_argument("-y", "--yes", action="store_true", help="do not ask before installing")
+    u.add_argument("--check", action="store_true", help="only show what is new; exit code 2 if something is")
+    u.add_argument("--json", action="store_true", help="the same as --check, for scripts")
+    doc = sub.add_parser("doctor", help="find missing or broken dependencies and say how to fix them")
+    doc.add_argument("--fix", action="store_true", help="install broken tools again")
+    doc.add_argument("--offline", action="store_true", help="do not test the internet connection")
     d = sub.add_parser("device", help="prepare a rooted Android test device")
     d.add_argument("action", choices=("status", "setup", "stop"))
     d.add_argument("--device", metavar="SERIAL")
@@ -315,19 +330,113 @@ def cmd_phases(args: argparse.Namespace) -> int:
 
 
 def cmd_versions(args: argparse.Namespace) -> int:
-    tools = registry(settings.load().get("external_tools"))
-    present = {t.id for t in tools if t.is_installed()}
-    infos = versions.check(tools, not args.offline)
+    found = updates.status(refresh=not args.offline)
     if args.json:
-        say(json.dumps([vars(i) for i in infos], indent=2))
+        say(json.dumps([vars(c) for c in found.components], indent=2))
         return EXIT_OK
-    say(f"{'TOOL':<24}{'INSTALLED':<14}{'LATEST':<14}STATUS")
-    for i in infos:
-        state = {True: paint("outdated", "yellow"), False: paint("current", "green"), None: "unknown"}[i.outdated]
-        if i.id not in present:
+    say(f"{'TOOL':<20}{'INSTALLED':<16}{'LATEST':<16}STATUS")
+    for c in found.components:
+        state = {True: paint("outdated", "yellow"), False: paint("current", "green"), None: "unknown"}[c.outdated]
+        if not c.installed:
             state = paint("not installed", "dim")
-        say(f"{i.name:<24}{i.installed or '-':<14}{i.latest or 'unknown':<14}{state}")
+        say(f"{c.name:<20}{c.installed or '-':<16}{c.latest or '-':<16}{state}")
+    if args.offline:
+        info(f"Latest versions as of {found.checked_at or 'never; run it without --offline once'}")
+    if found.outdated:
+        warn(f"{len(found.outdated)} outdated. Update with: argus update")
     return EXIT_OK
+
+
+def list_updates(components: list[updates.Component]) -> None:
+    warn(f"{len(components)} update{'s' * (len(components) != 1)} available: "
+         + ", ".join(f"{c.name} {c.installed} to {c.latest}" for c in components))
+
+
+def apply_updates(components: list[updates.Component]) -> bool:
+    failed = installer.install(updates.names(components), update=True)
+    if failed:
+        warn(f"Not updated: {', '.join(failed)}. The versions you have still work.")
+    behind = {c.id for c in updates.status().outdated} & {c.id for c in components} - set(failed)
+    if "argus" in {c.id for c in components} - set(failed):
+        info("Start Argus again to use its new version.")
+        behind.discard("argus")
+    if behind:
+        info(f"Still behind: {', '.join(sorted(behind))}. The newest release is not available for this system yet.")
+    return not failed
+
+
+def offer_updates(found: updates.Status, saved: dict) -> None:
+    """Tell the user what is new. Ask once for each set of releases, or just install them if the settings say so."""
+    news = [c for c in found.outdated if c.update]
+    if not news:
+        return
+    list_updates(news)
+    if updates.mode(saved) == "auto":
+        apply_updates(news)
+    elif updates.declined(news):
+        info("Install them any time with: argus update")
+    elif wizard.yes_no("Install them now?"):
+        apply_updates(news)
+    else:
+        updates.decline(news)
+        info("Not now. Install them any time with: argus update")
+
+
+def start_check(saved: dict) -> updates.Check | None:
+    """Look for updates beside the user's work. Only for a person at a terminal, and not if they turned it off."""
+    if updates.mode(saved) == "never" or not ui.at_terminal():
+        return None
+    return updates.Check()
+
+
+def cmd_update(args: argparse.Namespace) -> int:
+    known = {t[0] for t in updates._sources()}
+    wanted = {{"frida-tools": "frida"}.get(n.lower(), n.lower()) for n in args.names}
+    if unknown := wanted - known:
+        raise UsageError(f"no such tool: {', '.join(sorted(unknown))}. See: argus versions")
+    if not args.json:
+        info("Looking for new releases …")
+    found = updates.status(refresh=True)
+    news = [c for c in found.outdated if not wanted or c.id in wanted]
+    if args.json:
+        say(json.dumps({"checked_at": found.checked_at, "outdated": [vars(c) for c in news]}, indent=2))
+        return EXIT_FINDINGS if news else EXIT_OK
+    if not any(c.latest for c in found.components):
+        raise UsageError("no release server answered. Check the connection with: argus doctor")
+    if not news:
+        good("Everything you have installed is up to date.")
+        return EXIT_OK
+    list_updates(news)
+    for c in news:
+        if not c.update:
+            info(f"{c.name} comes from your system. Update it with: sudo apt upgrade")
+    news = [c for c in news if c.update]
+    if args.check:
+        return EXIT_FINDINGS
+    if not news or not (args.yes or wizard.yes_no("Install them now?", default=True)):
+        return EXIT_OK
+    return EXIT_OK if apply_updates(news) else EXIT_ERROR
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    info("Checking Argus and its tools …")
+    results = doctor.examine(args.offline)
+    for r in results:
+        {"good": good, "info": info, "warn": warn, "bad": bad}[r.level](f"{r.name:<20} {r.text}")
+        if r.fix:
+            say(f"{'':<25}Fix: {r.fix}")
+    broken = [r for r in results if r.level == "bad"]
+    if not broken:
+        good("Nothing is broken.")
+        return EXIT_OK
+    if args.fix and any(r.repair for r in broken):
+        info("Installing the broken tools again")
+        failed = doctor.repair(results)
+        left = [r.name for r in broken if not r.repair or r.repair in failed]
+        (warn if left else good)(f"Still to fix: {', '.join(left)}" if left else "Repaired.")
+        return EXIT_ERROR if left else EXIT_OK
+    warn(f"{len(broken)} to fix" + (". Repair the tools with: argus doctor --fix" if any(r.repair for r in broken) else ""))
+    return EXIT_ERROR
 
 
 def cmd_install(args: argparse.Namespace) -> int:
@@ -372,9 +481,19 @@ def cmd_console(args: argparse.Namespace) -> int:
 
 
 def dispatch(args: argparse.Namespace) -> int:
-    commands = {"console": cmd_console, "scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install,
+    commands = {"console": cmd_console, "scan": cmd_scan, "phases": cmd_phases, "versions": cmd_versions, "install": cmd_install, "update": cmd_update, "doctor": cmd_doctor,
                 "mobsf": cmd_mobsf, "device": cmd_device, "patch": cmd_patch}
-    return commands[args.command](args)
+    saved = settings.load() if args.command == "scan" and not (args.non_interactive or args.offline) else None
+    check = start_check(saved) if saved is not None else None
+    if check:
+        info("Checking for updates …")
+        if found := check.wait(UPDATE_WAIT):
+            offer_updates(found, saved)
+    code = commands[args.command](args)
+    if check and not found and (late := check.wait(0)) and late.outdated:
+        list_updates(late.outdated)
+        info("Install them with: argus update")
+    return code
 
 
 # What a user can cause and should read as one line, not a traceback.
@@ -384,6 +503,9 @@ EXPECTED = (UsageError, settings.ConfigError, archive.InvalidTarget, installer.I
 
 def main(argv: list[str] | None = None) -> int:
     proc.activate_tools_path()
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")  # an old locale must not turn a dash into a crash
     args = parser().parse_args((sys.argv[1:] if argv is None else argv) or ["console"])
     try:
         return dispatch(args)
@@ -392,6 +514,10 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     except EOFError:
         print("[-] argus: no answer was given; use --non-interactive --authorized in scripts", file=sys.stderr)
+        return EXIT_ERROR
+    except ImportError as exc:
+        print(f"[-] argus: {hints.with_advice(f'ImportError: {exc}')}. If that does not help, run the install script again.",
+              file=sys.stderr)
         return EXIT_ERROR
     except KeyboardInterrupt:
         proc.kill_active()

@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from .hints import REPAIR, with_advice
 from .model import ToolError, ToolTimeout
 
 _active: set[subprocess.Popen] = set()
@@ -86,7 +87,7 @@ def run(
                 cwd=cwd, env={**os.environ, **(env or {})}, start_new_session=True,
             )
         except OSError as exc:
-            raise ToolError(f"could not start {argv[0]}: {exc.strerror or exc}") from exc
+            raise ToolError(f"could not start {argv[0]}: {exc.strerror or exc}. Fix: {REPAIR}") from exc
         _active.add(proc)
         timed_out = False
         try:
@@ -103,7 +104,7 @@ def run(
     if not timed_out and ok is not None and proc.returncode not in ok:
         tail = "\n".join(output.strip().splitlines()[-50:])
         last = tail.splitlines()[-1][:300] if tail else "no output"
-        raise ToolError(f"{Path(argv[0]).name} exited with code {proc.returncode}: {last}")
+        raise ToolError(with_advice(f"{Path(argv[0]).name} exited with code {proc.returncode}: {last}", tail))
     return output
 
 
@@ -126,7 +127,7 @@ def background(argv: list[str], log: Path, env: dict[str, str] | None = None, cw
             child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=cwd,
                                      env={**os.environ, **(env or {})}, start_new_session=True)
         except OSError as exc:
-            raise ToolError(f"could not start {argv[0]}: {exc.strerror or exc}") from exc
+            raise ToolError(f"could not start {argv[0]}: {exc.strerror or exc}. Fix: {REPAIR}") from exc
     track(child)
     try:
         yield child

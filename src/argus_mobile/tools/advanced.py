@@ -78,6 +78,7 @@ class Ghidra(Disassembler):
     name = "Ghidra"
     license = "Apache-2.0"
     url = "https://github.com/NationalSecurityAgency/ghidra"
+    latest = "github:NationalSecurityAgency/ghidra"
     summary = "Disassemble the native libraries or the iOS executable"
     binaries = ("analyzeHeadless",)
 

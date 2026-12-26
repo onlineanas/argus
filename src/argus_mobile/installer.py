@@ -19,10 +19,10 @@ import urllib.request
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
-from importlib import resources
+from importlib import metadata, resources
 from pathlib import Path
 
-from . import proc, versions
+from . import __version__, hints, proc, versions
 from .ui import bad, good, info, say
 
 ARM = platform.machine() in ("aarch64", "arm64")
@@ -48,7 +48,9 @@ def run(*argv: object, timeout: int = 1200, cwd: Path | None = None) -> str:
         raise InstallError(f"{Path(str(argv[0])).name} took longer than {timeout}s") from exc
     if done.returncode:
         lines = [ln for ln in done.stdout.strip().splitlines() if ln.strip()]
-        raise InstallError(f"{Path(str(argv[0])).name} failed: {(lines or ['no output'])[-1][:300]}")
+        # pip and git put the cause first and a general remark last.
+        cause = next((ln for ln in reversed(lines) if re.match(r"\s*(ERROR|fatal|error):", ln)), (lines or ["no output"])[-1])
+        raise InstallError(hints.with_advice(f"{Path(str(argv[0])).name} failed: {cause.strip()[:300]}", done.stdout[-20000:]))
     return done.stdout
 
 
@@ -65,7 +67,7 @@ def download(url: str, dest: Path) -> Path:
         with urllib.request.urlopen(request, timeout=60) as reply, dest.open("wb") as fh:
             shutil.copyfileobj(reply, fh)
     except (urllib.error.URLError, OSError) as exc:
-        raise InstallError(f"could not download {url}: {exc}") from exc
+        raise InstallError(hints.with_advice(f"could not download {url}: {exc}")) from exc
     return dest
 
 
@@ -78,7 +80,15 @@ def unpack(archive: Path, dest: Path) -> None:
                     out.chmod(mode)
     else:
         with tarfile.open(archive) as tf:
-            tf.extractall(dest, filter="data")
+            if hasattr(tarfile, "data_filter"):
+                tf.extractall(dest, filter="data")
+            else:  # Python 3.10 before 3.10.12 cannot filter, so check the paths here
+                root = dest.resolve()
+                for member in tf.getmembers():
+                    link = Path(member.name).parent / member.linkname if member.issym() else Path(member.linkname)
+                    if not all((root / p).resolve().is_relative_to(root) for p in (member.name, link)) or member.isdev():
+                        raise InstallError(f"{archive.name} contains an unsafe path: {member.name}")
+                    tf.extract(member, dest)
 
 
 def fetch(url: str, name: str) -> Path:
@@ -147,17 +157,31 @@ def clone(repo: str, name: str) -> Path:
     return opt(name)
 
 
+def pythons() -> list[str]:
+    """This Python first, then others on the system that a tool may still support."""
+    others = [found for minor in range(14, 9, -1) if minor != sys.version_info[1] and (found := shutil.which(f"python3.{minor}"))]
+    return [sys.executable, *others]
+
+
 def venv(name: str, *packages: str, commands: tuple[str, ...] = ()) -> Path:
     """Give a Python tool its own environment, so tools cannot break each other's dependencies."""
     folder = proc.tools_home() / "venvs" / name
-    if not (folder / "bin" / "pip").exists():
-        shutil.rmtree(folder, ignore_errors=True)
+    # After a system upgrade the Python an environment was made with can be gone.
+    works = (folder / "bin" / "pip").exists() and (folder / "bin" / "python").exists()
+    for number, python in enumerate(pythons()):
         try:
-            run(sys.executable, "-m", "venv", folder)
+            if number or not works:
+                shutil.rmtree(folder, ignore_errors=True)
+                run(python, "-m", "venv", folder)
+            run(folder / "bin" / "pip", "install", "-q", "--retries", "5", "--timeout", "60", "--upgrade", *packages)
+            break
         except InstallError as exc:
-            shutil.rmtree(folder, ignore_errors=True)
-            raise InstallError(f"{exc} (sudo apt install python3-venv)") from exc
-    run(folder / "bin" / "pip", "install", "-q", "--upgrade", *packages)
+            # Only a Python that is too new or too old is worth trying again with another one.
+            if number == 0:
+                first = exc
+            if not re.search(r"supports Python|has to be compiled", str(exc if number == 0 else first)) or number == len(pythons()) - 1:
+                shutil.rmtree(folder, ignore_errors=True)
+                raise first from None
     for command in commands:
         launch(command, folder / "bin" / command)
     return folder
@@ -328,15 +352,20 @@ def androbugs() -> str:
 
 
 def ohmyg0sh() -> str:
-    run(docker(), "pull", "-q", "mathtechstudio/ohmyg0sh:latest")
-    wrapper("ohmyg0sh", f'{CONTAINER} mathtechstudio/ohmyg0sh:latest "$@"')
-    return "latest"
+    image = "mathtechstudio/ohmyg0sh:latest"
+    run(docker(), "pull", "-q", image)
+    wrapper("ohmyg0sh", f'{CONTAINER} {image} "$@"')
+    label = '{{index .Config.Labels "org.opencontainers.image.version"}}'
+    return run(docker(), "image", "inspect", "--format", label, image).strip() or "latest"
 
 
 def mobsf() -> str:
-    run(docker(), "pull", "-q", "opensecurity/mobile-security-framework-mobsf:latest")
-    say("    Start it with: argus mobsf start")
-    return "latest"
+    from . import mobsf_server  # it imports this module
+
+    run(docker(), "pull", "-q", mobsf_server.IMAGE, timeout=3600)
+    if not mobsf_server.renew():
+        say("    Start it with: argus mobsf start")
+    return mobsf_server.image_version()
 
 
 def ghidra() -> str:
@@ -384,6 +413,7 @@ class Recipe:
     install: Callable[[], str]
     source: str = ""  # where to look up the latest version
     command: str = ""  # file in bin/ that shows it is installed
+    also: tuple[str, ...] = ()  # other packages in its environment that are updated with it
 
 
 RECIPES = {
@@ -395,17 +425,17 @@ RECIPES = {
     "mobsfscan": Recipe("core", mobsfscan, "pypi:mobsfscan", "mobsfscan"),
     "trufflehog": Recipe("core", trufflehog, "github:trufflesecurity/trufflehog", "trufflehog"),
     "ipsw": Recipe("core", ipsw, "github:blacktop/ipsw@v3.", "ipsw"),
-    "rcodesign": Recipe("core", rcodesign, "", "rcodesign"),
+    "rcodesign": Recipe("core", rcodesign, "github:indygreg/apple-platform-rs@apple-codesign/", "rcodesign"),
     "apkhunt": Recipe("core", apkhunt, "github:Cyber-Buddy/APKHunt", "apkhunt"),
     "stacoan": Recipe("core", stacoan, "", "stacoan"),
-    "mobsf": Recipe("docker", mobsf),
-    "ohmyg0sh": Recipe("docker", ohmyg0sh, "", "ohmyg0sh"),
+    "mobsf": Recipe("docker", mobsf, "github:MobSF/Mobile-Security-Framework-MobSF"),
+    "ohmyg0sh": Recipe("docker", ohmyg0sh, "github:mathtechstudio/ohmyg0sh", "ohmyg0sh"),
     "androbugs": Recipe("docker", androbugs, "", "androbugs"),
-    "frida": Recipe("dynamic", frida, "pypi:frida-tools", "frida"),
+    "frida": Recipe("dynamic", frida, "pypi:frida-tools", "frida", ("frida", "objection", "mitmproxy")),
     "drozer": Recipe("dynamic", drozer, "pypi:drozer", "drozer"),
-    "rms": Recipe("dynamic", rms, "", "rms"),
-    "bagbak": Recipe("dynamic", bagbak, "", "bagbak"),
-    "ghidra": Recipe("advanced", ghidra, "", "analyzeHeadless"),
+    "rms": Recipe("dynamic", rms, "npm:rms-runtime-mobile-security", "rms"),
+    "bagbak": Recipe("dynamic", bagbak, "npm:bagbak", "bagbak"),
+    "ghidra": Recipe("advanced", ghidra, "github:NationalSecurityAgency/ghidra", "analyzeHeadless"),
     "appshark": Recipe("advanced", appshark, "github:bytedance/appshark", "appshark"),
     "mariana-trench": Recipe("advanced", mariana_trench, "pypi:mariana-trench", "mariana-trench"),
 }
@@ -439,22 +469,82 @@ def select(names: list[str]) -> list[str]:
     return list(dict.fromkeys(chosen))
 
 
+def record(name: str, version: str) -> None:
+    state = {**installed(), name: version}
+    _state_file().parent.mkdir(parents=True, exist_ok=True)
+    proc_file = _state_file().with_suffix(".tmp")
+    proc_file.write_text(json.dumps(state, indent=1))
+    proc_file.replace(_state_file())
+
+
 def present(name: str, state: dict[str, str]) -> bool:
     recipe = RECIPES[name]
+    folder = proc.tools_home() / "venvs" / name
+    if folder.is_dir() and not (folder / "bin" / "python").exists():
+        return False  # its Python was removed by a system upgrade
     return name in state and (not recipe.command or (proc.tools_home() / "bin" / recipe.command).exists())
 
 
-def install(names: list[str], update: bool = False, dry_run: bool = False) -> dict[str, str]:
-    """Install what is missing. Returns the tools that failed, with the reason."""
+def newer(name: str, have: str) -> bool | None:
+    """Whether there is an update for a tool. None means it could not be found out."""
+    recipe = RECIPES[name]
+    pairs = [(have, recipe.source)]
+    for package in recipe.also:
+        try:
+            pairs.append((pip_version(proc.tools_home() / "venvs" / name, package), f"pypi:{package}"))
+        except InstallError:
+            pass  # a test double, or an environment that is about to be replaced
+    answers = [versions.key(mine) < versions.key(found) for mine, source in pairs if (found := versions.latest(source))]
+    return any(answers) if answers else None
+
+
+def self_update() -> str:
+    """Move Argus itself to its latest release, inside the environment the install script made."""
+    here = Path(__file__).resolve()
+    if sys.prefix == sys.base_prefix or not here.is_relative_to(Path(sys.prefix).resolve()):
+        raise InstallError("Argus runs from a source folder. Update it there with: git pull")
+    tag, latest = github("onlineanas/argus")
+    if versions.key(__version__) >= versions.key(latest):
+        return __version__
+    extras = [e for e in metadata.metadata("argus-mobile").get_all("Provides-Extra") or [] if e != "dev" and _has_extra(e)]
+    wanted = f"argus-mobile{f'[{chr(44).join(extras)}]' if extras else ''} @ {GITHUB}/onlineanas/argus/archive/refs/tags/{tag}.tar.gz"
+    run(sys.executable, "-m", "pip", "install", "-q", "--upgrade", wanted)
+    return latest
+
+
+def _has_extra(extra: str) -> bool:
+    """Whether everything an optional part of Argus needs is installed, so an update keeps that part."""
+    needed = [r for r in metadata.requires("argus-mobile") or [] if re.search(rf"extra == ['\"]{re.escape(extra)}['\"]", r)]
+    try:
+        for requirement in needed:
+            metadata.version(re.match(r"[A-Za-z0-9._-]+", requirement).group(0))
+    except metadata.PackageNotFoundError:
+        return False
+    return bool(needed)
+
+
+def install(names: list[str], update: bool = False, dry_run: bool = False, force: bool = False) -> dict[str, str]:
+    """Install what is missing. Returns the tools that failed, with the reason. ``force`` starts over."""
     failed: dict[str, str] = {}
+    if "argus" in names:
+        names = [n for n in names if n != "argus"]
+        try:
+            good(f"argus {__version__ if dry_run else self_update()}")
+        except InstallError as exc:
+            failed["argus"] = str(exc)
+            bad(f"argus: {exc}")
+        if not names:
+            return failed
     state = installed()
     for name in select(names):
         recipe = RECIPES[name]
         have = state.get(name) if present(name, state) else None
-        if have:
-            newest = versions.latest(recipe.source) if update and recipe.source else None
-            if not update or (recipe.source and not (newest and versions.key(have) < versions.key(newest))):
-                note = "latest version unknown, left alone" if update and recipe.source and not newest else "already installed"
+        if force:
+            shutil.rmtree(proc.tools_home() / "venvs" / name, ignore_errors=True)
+        elif have:
+            outdated = newer(name, have) if update and recipe.source else False
+            if not outdated:
+                note = "latest version unknown, left alone" if outdated is None else "already installed"
                 good(f"{name} {have} ({note})")
                 continue
         if dry_run:
@@ -463,11 +553,11 @@ def install(names: list[str], update: bool = False, dry_run: bool = False) -> di
         info(f"Installing {name} …")
         try:
             state[name] = recipe.install()
-        except (InstallError, OSError, ValueError, tarfile.TarError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
-            failed[name] = str(exc)
-            bad(f"{name}: {exc}")
+            record(name, state[name])
+        # One tool's surprise must not stop the others, whatever kind of error it is.
+        except Exception as exc:  # noqa: BLE001
+            failed[name] = hints.with_advice(str(exc) or type(exc).__name__)
+            bad(f"{name}: {failed[name]}")
             continue
-        _state_file().parent.mkdir(parents=True, exist_ok=True)
-        _state_file().write_text(json.dumps(state, indent=1))
         good(f"{name} {state[name]}")
     return failed
