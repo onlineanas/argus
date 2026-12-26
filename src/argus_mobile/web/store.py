@@ -13,9 +13,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .. import appinfo, archive
+from .. import appinfo, archive, identify, report
 from ..manager import write_atomic
-from ..model import SEVERITIES, Target
+from ..model import SEVERITIES, PhaseResult, Target
 
 ACTIVE = ("queued", "running")
 REPORTS = {"html": "text/html", "md": "text/markdown", "json": "application/json", "sarif": "application/sarif+json"}
@@ -60,20 +60,21 @@ class Scan:
 
     def results(self) -> dict[str, Any]:
         """The finished report or, while a scan runs, what is known so far."""
-        report = read_json(self.run_dir / "report.json")
+        finished = read_json(self.run_dir / "report.json")
         progress = read_json(self.run_dir / "track.json")
         # Written by the engine: which way of running the tool it is trying now.
         progress["step"] = (read_json(self.run_dir / "progress.json").get("running") or {}).get("step", "")
-        if report:
-            return {**report, "progress": progress, "complete": True}
+        if finished:
+            return {**finished, "progress": progress, "complete": True}
         state = read_json(self.run_dir / "state.json")
         phases = state.get("phases") or []
-        findings = [f for p in phases for f in p.get("findings") or []]
-        findings.sort(key=lambda f: (SEVERITIES.index(f["severity"]), f["tool"], f["id"]))
+        done = [PhaseResult.from_dict(p) for p in phases]
+        items = report.extracted(done)
+        findings = report.combine([f for p in done for f in p.findings], items)
         counts = Counter(f["severity"] for f in findings)
-        return {"phases": [{k: v for k, v in p.items() if k != "findings"} for p in phases], "findings": findings,
+        return {"phases": [{k: v for k, v in p.items() if k not in ("findings", "extracted")} for p in phases], "findings": findings,
                 "summary": {s: counts[s] for s in SEVERITIES}, "progress": progress, "complete": False,
-                "extracted": state.get("extracted"), "categories": state.get("categories") or [],
+                "extracted": [i.to_dict() for i in items], "categories": identify.listing(items),
                 "facts": {k: v for p in phases for k, v in (p.get("facts") or {}).items()}}
 
 

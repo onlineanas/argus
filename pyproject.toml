@@ -21,7 +21,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-web = ["flask>=3.0", "cheroot>=10.0", "cryptography>=42"]
+web = ["flask>=3.0", "cheroot>=10.0"]
 dev = ["argus-mobile[web]", "pytest>=7", "ruff>=0.4"]
 
 [project.urls]

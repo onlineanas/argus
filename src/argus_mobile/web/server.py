@@ -29,7 +29,7 @@ STATIC = Path(__file__).parent / "static"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 # A report is a page about a hostile file. Sandboxed, it cannot act as this site even if escaping ever failed.
-REPORT_CSP = ("sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+REPORT_CSP = ("sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; "
               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 OPEN_PATHS = {"/", "/app.js", "/app.css", "/icon.svg", "/api/session", "/api/login"}
 SPARE = 512 << 20  # free disk space to leave after an upload
@@ -344,7 +344,7 @@ def create(core: App) -> Flask:
     def manifest(scan_id: str):
         scan = find(scan_id)
         try:
-            return jsonify(files.descriptor(scan.app, scan.run_dir / "artifacts"))
+            return jsonify({**files.descriptor(scan.app, scan.run_dir / "artifacts"), "others": files.configuration(scan.run_dir)})
         except (ValueError, KeyError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as exc:
             raise Problem(f"It cannot be read: {exc}", 422) from exc
 

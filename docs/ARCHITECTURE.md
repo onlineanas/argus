@@ -24,8 +24,7 @@ wizard.py / cli.py  ->  RunConfig  ->  manager.py  ->  tools/*  ->  report.py
 ## The web version
 
 A small Flask application behind the cheroot server, with a JSON API and one page in plain JavaScript. There is no build step and
-nothing is loaded from other sites. Both packages, and `cryptography`, are in the `web` extra, so the command line version does not
-need them.
+nothing is loaded from other sites. Both packages are in the `web` extra, so the command line version does not need them.
 
 - **A scan is a separate process**, `web/worker.py`, that uses the same `PhaseManager` as the command line. Time limits work the
   same way, a crash cannot stop the server, and stopping a scan is a signal.

@@ -305,7 +305,7 @@ async function scanPage(id, wanted, alive) {
   function drawTabs() {
     const info = scan.info, parts = Object.values(info.components || {}).reduce((n, l) => n + l.length, 0);
     const has = results.phases.length > 0;
-    const items = [["overview", "Overview"], has && ["findings", "Findings", results.findings.length], has && results.extracted && ["data", "Extracted data", extracted(results).total],
+    const items = [["overview", "Overview"], has && ["findings", "Findings", results.findings.length], has && ["data", "Extracted data", extracted(results).total],
       ["permissions", "Permissions", (info.permissions || []).length], info.platform === "android" && ["components", "Components", parts],
       ["manifest", info.platform === "ios" ? "Info.plist" : "Manifest"], has && ["files", "Files"],
       results.phases.some((p) => p.id === "mobsf" && p.status === "SUCCESS") && ["mobsf", "MobSF"],
@@ -434,6 +434,14 @@ function setupForm(url, scan, started, cancel) {
   return box;
 }
 
+/* What deserves a person's attention before anything else. */
+function lookFirst(scan, results) {
+  const list = results.findings.filter((f) => f.interesting), to = (tab) => `#/scan/${scan.id}/${tab}`;
+  if (!list.length) return null;
+  return panel("Look at these first", h("a", { class: "small", href: to("findings") }, `All ${results.findings.length} findings`), h("ul", { class: "first" }, list.slice(0, 6).map((f) => h("li", null, pill(LABEL[f.severity], f.severity),
+    h("div", null, h("b", null, f.title), (f.impact || f.description) && h("div", { class: "muted small" }, f.impact || f.description))))));
+}
+
 const TABS = {
   overview({ scan, results }) {
     const i = scan.info, ios = i.platform === "ios", s = i.signing || {}, cert = (s.certificates || [])[0];
@@ -441,6 +449,7 @@ const TABS = {
     const facts = Object.entries(results.facts || {}).filter(([k]) => !shown.includes(k));
     return h("div", { class: "stack" },
       scan.same_file.length ? h("p", { class: "notice" }, "This exact file was uploaded before: ", scan.same_file.slice(0, 3).map((o, n) => [n ? ", " : "", h("a", { href: `#/scan/${o.id}` }, when(o.created))]), ".") : null,
+      lookFirst(scan, results),
       h("div", { class: "two" }, h("div", { class: "stack" },
         panel("File", null, lines([["Name", scan.filename], ["Size", `${size(i.size_bytes)} (${i.size_bytes.toLocaleString("en")} bytes)`], ["MD5", copyable(i.md5)], ["SHA-1", copyable(i.sha1)], ["SHA-256", copyable(i.sha256)], ["Files inside", i.files?.toLocaleString("en")]])),
         panel("Signature", null, lines([["Schemes", ios ? "" : (s.schemes || []).join(", ") || "Not signed"], ["Profile", s.profile], ["Team", s.team], ["Profile valid", s.valid_from && `${s.valid_from} to ${s.valid_to}`],
@@ -456,22 +465,24 @@ const TABS = {
 
   findings({ results, state }) {
     const list = h("div", { class: "panel" }), info = h("span", { class: "muted small num" });
-    const tools = [...new Set(results.findings.map((f) => f.tool))].sort();
+    const tools = [...new Set(results.findings.flatMap(by))].sort();
+    const notable = results.findings.filter((f) => f.interesting).length;
     if (!results.findings.length) return panel("Findings", null, empty(results.complete ? "No findings" : "No findings so far", results.complete ? "None of the phases that ran reported anything. Check under Phases that the ones you need did run." : ""));
     function draw() {
       const text = state.text.toLowerCase();
-      const match = results.findings.filter((f) => state.on.has(f.severity) && (!state.tool || f.tool === state.tool) &&
-        (!text || [f.title, f.description, f.evidence, f.location, f.id, f.masvs, f.cwe].some((v) => (v || "").toLowerCase().includes(text))));
+      const match = results.findings.filter((f) => state.on.has(f.severity) && (!state.tool || by(f).includes(state.tool)) && (!state.notable || f.interesting) &&
+        (!text || [f.title, f.description, f.impact, f.evidence, f.location, f.id, f.masvs, f.cwe, f.owasp && `OWASP ${f.owasp}`].some((v) => (v || "").toLowerCase().includes(text))));
       info.textContent = match.length === results.findings.length ? plural(match.length, "finding") : `${match.length} of ${results.findings.length}`;
       list.replaceChildren(...match.slice(0, state.shown).map((f) => finding(f, state)),
-        ...(match.length ? [] : [empty("Nothing matches these filters", "", h("button", { class: "btn", onclick: () => { Object.assign(state, { on: new Set(SEVERITIES), tool: "", text: "" }); search.value = ""; select.value = ""; toggles.forEach((t) => t.setAttribute("aria-pressed", "true")); draw(); } }, "Clear filters"))]),
+        ...(match.length ? [] : [empty("Nothing matches these filters", "", h("button", { class: "btn", onclick: () => { Object.assign(state, { on: new Set(SEVERITIES), tool: "", text: "", notable: false }); star && star.setAttribute("aria-pressed", "false"); search.value = ""; select.value = ""; toggles.forEach((t) => t.setAttribute("aria-pressed", "true")); draw(); } }, "Clear filters"))]),
         ...(match.length > state.shown ? [h("div", { class: "empty" }, h("button", { class: "btn", onclick: () => { state.shown += 300; draw(); } }, `Show ${Math.min(300, match.length - state.shown)} more`))] : []));
     }
     const search = h("input", { type: "search", id: "find", placeholder: "Filter by text, file or CWE", "aria-label": "Filter findings", value: state.text, oninput: (e) => { state.text = e.target.value; draw(); } });
     const select = h("select", { "aria-label": "Tool", onchange: (e) => { state.tool = e.target.value; draw(); } }, h("option", { value: "" }, "All tools"), tools.map((t) => h("option", { value: t, selected: state.tool === t }, t)));
     const toggles = SEVERITIES.map((s) => h("button", { class: `toggle ${s}`, "aria-pressed": String(state.on.has(s)), onclick: (e) => { if (!state.on.delete(s)) state.on.add(s); e.currentTarget.setAttribute("aria-pressed", String(state.on.has(s))); draw(); } }, LABEL[s]));
+    const star = notable > 0 && h("button", { class: "toggle star", "aria-pressed": String(Boolean(state.notable)), onclick: () => { state.notable = !state.notable; star.setAttribute("aria-pressed", String(state.notable)); draw(); } }, `Interesting ${notable}`);
     draw();
-    return h("div", { class: "stack tightstack" }, h("div", { class: "filters" }, search, select, toggles, info), list);
+    return h("div", { class: "stack tightstack" }, h("div", { class: "filters" }, search, select, star, toggles, info), list);
   },
 
   data({ results, state }) { return dataTab(results, state); },
@@ -501,7 +512,8 @@ const TABS = {
 
   manifest({ url, scan }) {
     const name = scan.platform === "ios" ? "Info.plist" : "AndroidManifest.xml", box = panel(name, null, h("div", { class: "in muted" }, "Loading"));
-    api(`${url}/manifest`).then((m) => box.replaceWith(panel(m.name, h("div", { class: "row" }, h("span", { class: "muted small" }, m.source), copyButton(m.text)), code(m.text, "xml"))))
+    api(`${url}/manifest`).then((m) => box.replaceWith(h("div", { class: "stack" }, panel(m.name, h("div", { class: "row" }, h("span", { class: "muted small" }, m.source), copyButton(m.text)), code(m.text, "xml")),
+      m.others.map((o) => { const el = h("details", { class: "panel fold" }, h("summary", null, h("h2", null, o.name))); el.addEventListener("toggle", () => el.childElementCount < 2 && el.append(code(o.text, "xml")), { once: true }); return el; }))))
       .catch((error) => box.lastChild.replaceWith(empty(`${name} cannot be shown`, error.message)));
     return box;
   },
@@ -536,15 +548,17 @@ const TABS = {
   },
 };
 
+const by = (f) => f.tools || [f.tool];  // every tool that reported it
 function finding(f, state) {
   const key = [f.tool, f.id, f.title, f.location].join("|");
   const refs = [f.owasp && `OWASP ${f.owasp}`, f.masvs, f.cwe, f.id].filter(Boolean).join(" · ");
   const el = h("details", { class: "finding", open: state.open.has(key) }, h("summary", null, h("span", null, pill(LABEL[f.severity], f.severity)),
-    h("span", { class: "title" }, f.title, f.location && h("span", { class: "place" }, f.location)), h("span", { class: "tool muted small" }, f.tool)));
+    h("span", { class: "title" }, f.title, f.location && h("span", { class: "place" }, f.location)), h("span", { class: "tool muted small", title: by(f).join(", ") }, by(f).length > 2 ? `${by(f).length} tools` : by(f).join(", "))));
   const fill = () => {
     if (el.childElementCount > 1) return;
     const item = (name, value) => value && h("div", null, h("dt", null, name), h("dd", null, value));
-    el.append(h("dl", { class: "more" }, f.description && h("p", null, f.description), item("Where", f.location && h("span", { class: "mono" }, f.location)), item("Evidence", f.evidence && h("pre", null, f.evidence)), item("Fix", f.recommendation), h("p", { class: "muted small" }, `Reported by ${f.tool} · ${refs}`)));
+    el.append(h("dl", { class: "more" }, (f.impact || f.description) && h("p", null, f.impact || f.description), item("Details", f.impact && f.description !== f.impact && f.description), item("Where", f.location && h("span", { class: "mono" }, f.location)), item("Evidence", f.evidence && h("pre", null, f.evidence)), item("Fix", f.recommendation), (f.sources || []).length > 1 && item("What each tool said", h("ul", { class: "said" }, f.sources.map((s) => h("li", null, h("b", null, s.tool), ` ${s.title}`, s.location && h("div", { class: "muted small mono" }, s.location))))),
+      h("p", { class: "muted small" }, `Reported by ${by(f).join(", ")} · ${refs}`)));
   };
   if (el.open) fill();
   el.addEventListener("toggle", () => { if (el.open) { fill(); state.open.add(key); } else state.open.delete(key); });
@@ -552,10 +566,11 @@ function finding(f, state) {
 }
 
 /* Values found in the app, by kind. Keys come first and say whose they are. */
-const KEY_KINDS = ["api-key", "token", "private-key"];
+const KEY_KINDS = ["api-key", "token", "private-key", "crypto-key", "credential-url"];
 const PEOPLE = ["username", "email", "phone"];
 const PLACES = ["domain", "url", "ip"];
 const SURE = { certain: ["Certain", "ok"], likely: ["Likely", "low"], guess: ["Guess", ""] };
+const ONE = { username: "Name", email: "Email address", phone: "Phone number", domain: "Domain", url: "URL", ip: "IP address", pin: "PIN code", password: "Password" };
 function extracted(results) {
   const items = results.extracted || [];
   return { total: items.length, items };
@@ -567,8 +582,8 @@ function dataTab(results, state) {
   const row = (x) => h("tr", null, h("td", null, h("div", { class: "hash" }, h("span", { class: "mono" }, x.value), !x.secret || !/redacted/.test(x.value) ? copyButton(x.value) : null),
     x.name && x.name !== x.provider && h("div", { class: "small" }, x.name), (x.locations || []).length ? h("div", { class: "muted small places", title: x.locations.join("\n") }, x.locations.slice(0, 2).join(", ") + (x.locations.length > 2 ? ` and ${x.locations.length - 2} more` : "")) : null),
     h("td", { class: "tight hide-small" }, x.confidence && SURE[x.confidence] && pill(...SURE[x.confidence])));
-  const keyRow = (x) => h("tr", null, h("td", null, h("div", { class: "row" }, h("b", null, x.name || x.provider || "Unknown key"), pill(LABEL[x.severity], x.severity), x.confidence && SURE[x.confidence] && pill(...SURE[x.confidence])),
-    (x.provider || x.service) && h("div", { class: "small" }, [x.provider, x.service].filter(Boolean).join(" · ")), h("div", { class: "mono" }, x.value), x.why && h("div", { class: "muted small" }, x.why),
+  const keyRow = (x) => h("tr", null, h("td", null, h("div", { class: "row" }, h("b", null, [(x.service || "").startsWith(x.provider) ? "" : x.provider, x.service && x.service !== "Unknown" ? x.service : ""].filter(Boolean).join(" ") || ONE[x.category] || "Unknown value"), pill(LABEL[x.severity], x.severity), x.confidence && SURE[x.confidence] && pill(...SURE[x.confidence])),
+    x.name && h("div", { class: "small" }, "Stored as ", h("span", { class: "mono" }, x.name)), h("div", { class: "mono" }, x.value), x.why && h("div", { class: "muted small" }, x.why),
     (x.locations || []).length ? h("div", { class: "muted small places", title: x.locations.join("\n") }, `Found in ${x.locations.slice(0, 3).join(", ")}${x.locations.length > 3 ? ` and ${x.locations.length - 3} more` : ""}, by ${(x.tools || []).join(", ")}`) : null));
   const table = (list, draw) => h("div", { class: "scroll tall" }, h("table", null, h("tbody", null, list.slice(0, 1000).map(draw))));
   function draw() {
@@ -576,11 +591,11 @@ function dataTab(results, state) {
     const match = items.filter((x) => !needle || [x.value, x.name, x.provider, x.service, ...(x.locations || [])].some((v) => (v || "").toLowerCase().includes(needle)));
     const keys = match.filter((x) => KEY_KINDS.includes(x.category)), notable = match.filter((x) => x.interesting && !KEY_KINDS.includes(x.category));
     const section = (id) => { const list = match.filter((x) => x.category === id); return list.length ? panel(names.get(id) || id, h("span", { class: "muted small" }, String(list.length)), table(list, row)) : null; };
-    const order = [...names.keys()].filter((id) => !KEY_KINDS.includes(id)), rest = order.filter((id) => !PEOPLE.includes(id) && !PLACES.includes(id));
+    const order = [...names.keys()].filter((id) => !KEY_KINDS.includes(id)), rest = order.filter((id) => !PEOPLE.includes(id) && !PLACES.includes(id) && id !== "other");
     box.replaceChildren(...[
       panel("Keys discovered", h("span", { class: "muted small" }, String(keys.length)), keys.length ? table(keys, keyRow) : empty("No keys or tokens")),
       notable.length && panel("Interesting findings", h("span", { class: "muted small" }, String(notable.length)), table(notable, keyRow)),
-      ...rest.map(section), h("div", { class: "two" }, [...PLACES, ...PEOPLE].filter((id) => order.includes(id)).map(section).filter(Boolean)),
+      ...rest.map(section), h("div", { class: "two" }, [...PLACES, ...PEOPLE].filter((id) => order.includes(id)).map(section).filter(Boolean)), section("other"),
     ].filter(Boolean));
   }
   draw();
@@ -591,7 +606,7 @@ function dataTab(results, state) {
 
 const WORDS = /\b(abstract|boolean|break|byte|case|catch|char|class|const|continue|default|do|double|else|enum|extends|false|final|finally|float|for|function|if|implements|import|instanceof|int|interface|long|native|new|null|package|private|protected|public|return|short|static|super|switch|synchronized|this|throw|throws|transient|true|try|var|void|volatile|while)\b/;
 const RULES = {
-  xml: /(?<c><!--[\s\S]*?-->)|(?<k><\/?[\w.:-]+|\/?>|\?>|<\?xml)|(?<s>"[^"]*"|'[^']*')|(?<a>[\w.:-]+(?==["']))/g,
+  xml: /(?<c><!--[\s\S]*?-->)|(?<k><\/?[\w.:-]+|\/?>|\?>|<\?xml)|(?<s>(?<==)(?:"[^"]*"|'[^']*'))|(?<a>[\w.:-]+(?==["']))/g,
   code: new RegExp(`(?<c>//[^\\n]*|/\\*[\\s\\S]*?\\*/)|(?<s>"(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*')|(?<k>${WORDS.source})|(?<a>@\\w+|\\b\\d[\\w.]*)`, "g"),
 };
 /* Numbered lines with light colouring. Text nodes only. */

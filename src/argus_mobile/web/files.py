@@ -14,7 +14,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape, quoteattr
 
-from .. import archive, axml
+from .. import appfiles, archive, axml
 
 TEXT_LIMIT = 1 << 20
 ENTRY_LIMIT = 5000
@@ -38,6 +38,16 @@ def descriptor(app: Path, artifacts: Path) -> dict[str, str]:
             if not axml.is_axml(text.encode()[:4]):
                 return {"name": "AndroidManifest.xml", "text": text, "source": "decoded by Apktool"}
         return {"name": "AndroidManifest.xml", "text": pretty(archive.manifest(zf)), "source": "decoded by Argus"}
+
+
+def configuration(run_dir: Path) -> list[dict[str, str]]:
+    """The other readable settings files the engine kept: network rules, texts, entitlements."""
+    shown = []
+    for kind, path in appfiles.load(run_dir)[1].items():
+        if kind not in ("manifest", "info_plist") and Path(path).is_file():
+            with open(path, "rb") as fh:
+                shown.append({"name": Path(path).name, "text": fh.read(TEXT_LIMIT).decode("utf-8", "replace")})
+    return shown
 
 
 def pretty(root: ET.Element) -> str:

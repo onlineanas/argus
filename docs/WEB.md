@@ -86,11 +86,11 @@ Several scans wait for each other. `--jobs 2` runs two at a time, if the compute
 | Page or tab | What it shows |
 |---|---|
 | **Scans** | Every uploaded app with its findings and status |
-| **Overview** | Hashes, package details, certificate, and what the app is built with |
-| **Findings** | All findings, worst first, with filters for severity, tool and text |
-| **Extracted data** | Keys with the service they belong to, passwords, addresses, names, emails and phone numbers |
+| **Overview** | What to look at first, hashes, package details, certificate, and what the app is built with |
+| **Findings** | One entry per problem, worst first, with what each tool said. Filter by severity, tool, text, or only the interesting ones |
+| **Extracted data** | Keys with what each one is and why it matters, passwords, PINs, domains, IP addresses, names, emails and phone numbers. Secrets are shortened unless the scan was started with "Show secrets in full" |
 | **Permissions**, **Components** | What the app may do, and which parts other apps can start |
-| **Manifest** or **Info.plist** | The decoded file, readable, whatever format the app stores it in |
+| **Manifest** or **Info.plist** | The decoded file, with the app's network rules, texts or entitlements below it |
 | **Files** | The decompiled source and unpacked files, with a search through names and contents |
 | **MobSF** | MobSF's score, trackers, domains and addresses |
 | **Phases** | What ran, how long it took, which version, and why something did not |
@@ -100,6 +100,8 @@ Several scans wait for each other. `--jobs 2` runs two at a time, if the compute
 | **Help** | A short version of this guide |
 
 ![Findings](screenshots/web-findings.png)
+
+![Keys, passwords and addresses taken from a test app](screenshots/web-data.png)
 
 ## MobSF
 

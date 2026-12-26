@@ -17,7 +17,7 @@ import fixtures
 import pytest
 
 from argus_mobile import appinfo, archive, axml, resources, settings, updates
-from argus_mobile.model import RunConfig
+from argus_mobile.model import Finding, PhaseResult, RunConfig, Status
 from argus_mobile.tools import registry
 from argus_mobile.web import components, files, launch, tls, worker
 from argus_mobile.web.auth import Account
@@ -43,16 +43,16 @@ def visitor(core):
 
 
 @pytest.fixture
-def client(visitor):
+def client(core, visitor):
     assert visitor.post("/api/login", json={"password": PASSWORD}, headers=JS, base_url="https://localhost").status_code == 200
-    return Client(visitor)
+    return Client(visitor, core.store)
 
 
 class Client:
     """A signed-in browser: right address, right header."""
 
-    def __init__(self, raw):
-        self.raw = raw
+    def __init__(self, raw, store):
+        self.raw, self.store = raw, store
 
     def get(self, path):
         return self.raw.get(path, base_url="https://localhost")
@@ -92,7 +92,8 @@ def test_upload_shows_hashes_and_details_before_any_scan(client, apk):
     assert exported["com.example.vuln.Admin"] is True
 
 
-def test_a_scan_from_start_to_report(client, apk):
+def test_a_scan_from_start_to_report(client, tmp_path):
+    apk = fixtures.make_apk(tmp_path / "keys.apk", strings=["x", fixtures.AWS])
     scan = client.upload(apk).json["id"]
     phases = client.get(f"/api/scans/{scan}/plan").json["phases"]
     assert next(p for p in phases if p["id"] == "ghidra")["chosen"] is False
@@ -103,6 +104,8 @@ def test_a_scan_from_start_to_report(client, apk):
     results = client.get(f"/api/scans/{scan}/results").json
     assert results["complete"] and any(f["id"] == "CHECK_DEBUGGABLE" for f in results["findings"])
     assert [p["id"] for p in results["progress"]["order"]] == ["misconfig", "secrets"]
+    found = {(i["category"], i["provider"]) for i in results["extracted"]}
+    assert ("api-key", "Amazon Web Services") in found and results["categories"]
     for kind in ("html", "md", "json", "sarif"):
         reply = client.get(f"/api/scans/{scan}/report.{kind}")
         assert reply.status_code == 200 and "attachment" in reply.headers["Content-Disposition"]
@@ -110,6 +113,33 @@ def test_a_scan_from_start_to_report(client, apk):
     assert page.headers["Content-Security-Policy"].startswith("sandbox allow-scripts;")
     assert client.delete(f"/api/scans/{scan}").status_code == 200
     assert client.get(f"/api/scans/{scan}").status_code == 404
+
+
+def test_results_during_a_scan_are_merged_like_the_report(client, apk):
+    scan = client.store.get(client.upload(apk).json["id"])
+    secret = dict(id="aws-access-key", title="AWS key", severity="high", ref="r1", category="api-key")
+    item = {"category": "api-key", "value": "AKIA…[redacted]", "provider": "Amazon Web Services", "service": "IAM access key ID",
+            "severity": "high", "interesting": True, "secret": True, "ref": "r1"}
+    phases = [PhaseResult(i, i, Status.SUCCESS, findings=[Finding(tool=i, **secret)], extracted=[{**item, "tools": [i]}],
+                          attempts=["normal: crashed", "less memory: worked"]).to_dict() for i in ("secrets", "trufflehog")]
+    scan.run_dir.mkdir()
+    (scan.run_dir / "state.json").write_text(json.dumps({"phases": phases}))
+    (scan.run_dir / "progress.json").write_text('{"running": {"step": "trying again without resources"}}')
+    shown = client.get(f"/api/scans/{scan.id}/results").json
+    assert [f["tools"] for f in shown["findings"]] == [["secrets", "trufflehog"]] and shown["summary"]["high"] == 1
+    assert shown["categories"] == [{"id": "api-key", "name": "API keys", "count": 1}]
+    assert shown["extracted"][0]["tools"] == ["secrets", "trufflehog"]
+    assert shown["progress"]["step"] == "trying again without resources" and len(shown["phases"][0]["attempts"]) == 2
+    assert not shown["complete"] and "extracted" not in shown["phases"][0]
+
+
+def test_other_configuration_files_are_shown(client, ipa):
+    scan = client.upload(ipa, "app.ipa").json["id"]
+    assert client.get(f"/api/scans/{scan}/manifest").json["others"] == []
+    client.post(f"/api/scans/{scan}/start", json={"authorized": True, "phases": ["misconfig"]})
+    client.wait(scan, "done")
+    names = [f["name"] for f in client.get(f"/api/scans/{scan}/manifest").json["others"]]
+    assert "Info.plist" not in names and names == [n for n in names if (client.store.get(scan).run_dir / "app" / n).is_file()]
 
 
 def test_ipa_upload(client, ipa):

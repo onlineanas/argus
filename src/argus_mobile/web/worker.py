@@ -71,6 +71,8 @@ def main(folder: Path) -> int:
     order = [{"id": t.id, "name": t.name} for t in tools if might_run(t, config)]
 
     def progress(event: str = "", tool=None, _result=None) -> None:
+        if event == "step":  # the engine writes these to progress.json
+            return
         now = {"phase": tool.id, "since": time.time(), "limit": config.timeout_for(tool.id, tool.timeout)} if event == "start" else {}
         write_atomic(run_dir / "track.json", json.dumps({**now, "order": order}))
 

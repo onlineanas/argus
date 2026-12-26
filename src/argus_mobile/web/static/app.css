@@ -262,3 +262,14 @@ dialog .row { justify-content: flex-end; }
 .tightstack { gap: 14px; }
 .keyform { flex-wrap: nowrap; }
 @media (max-width: 860px) { .viewer .split { grid-template-columns: minmax(0, 1fr); height: auto; } .viewer .side { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); } .viewer .view { height: 70vh; } .keyform { flex-wrap: wrap; } .track { grid-template-columns: 1fr 1fr; } .tools td:first-child { min-width: 170px; } .apphead { align-items: flex-start; } .apphead .who { flex-basis: 200px; } .apphead .appicon { width: 48px; height: 48px; } .counts { flex-wrap: wrap; } .counts { gap: 3px; } .count { min-width: 22px; } .count.zero { display: none; } .scanrow .app { min-width: 150px; gap: 9px; } .scanrow .appicon { width: 30px; height: 30px; } .phasetable td:first-child { min-width: 140px; } }
+
+.toggle.star[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.first { list-style: none; margin: 0; padding: 0; }
+.first li { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 12px; align-items: start; padding: 11px 18px; border-top: 1px solid var(--line); }
+.first li:first-child { border-top: 0; }
+.first b { font-weight: 600; }
+.first .pill { justify-self: start; }
+.said { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.fold > summary { padding: 13px 18px; cursor: pointer; }
+.fold > summary h2 { display: inline; }
+.fold[open] > summary { border-bottom: 1px solid var(--line); }
