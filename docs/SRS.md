@@ -16,6 +16,7 @@ was included in the request, is the one that was used.
 | Section 4, first questions | Argus asks for APK or IPA first and lets you skip, as requested separately |
 | FR-10 | SARIF was added as a fourth report format, for code scanning tools |
 | FR-11 | Also reads the signer's name and flags debug certificates |
+| Section 1.2, no web dashboard | Asked for later and added as a second way to use the same engine. See [WEB.md](WEB.md) |
 | Section 13, open questions | Name: Argus. License: MIT. Unverified tools: left out, with an issue for each |
 | Second specification ("MobileStatic") | Used for exit codes, resume, SARIF and its test cases. Its static-only scope was not adopted. See [ARCHITECTURE.md](ARCHITECTURE.md#decisions) |
 

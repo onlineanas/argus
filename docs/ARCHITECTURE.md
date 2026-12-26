@@ -24,6 +24,21 @@ wizard.py / cli.py  ->  RunConfig  ->  manager.py  ->  tools/*  ->  report.py
 | `installer.py`, `versions.py`, `updates.py` | Fetch the latest release of each tool, compare versions, look for new ones at each start |
 | `doctor.py`, `hints.py` | Find broken dependencies, and turn their errors into advice |
 | `devices.py`, `device_setup.py`, `patch.py`, `mobsf_server.py` | Device check, Frida server, patched APKs, private MobSF |
+| `web/` | The [web version](WEB.md): server, scan queue, sign-in, certificate, and the page in `web/static` |
+
+## The web version
+
+A small Flask application behind the cheroot server, with a JSON API and one page in plain JavaScript. There is no build step and
+nothing is loaded from other sites. Both packages are in the `web` extra, so the command line version does not need them.
+
+- **A scan is a separate process**, `web/worker.py`, that uses the same `PhaseManager` as the command line. Time limits work the
+  same way, a crash cannot stop the server, and stopping a scan is a signal.
+- **Each scan is a folder**: the app, `meta.json` written only by the server, and `run/` written only by the worker. A server that
+  was stopped picks up from there.
+- **Consent is repeated on the server.** A start request without the authorization confirmation is refused, and outside services,
+  uploading and devices are off unless that request switches them on.
+- **The page never builds HTML from data.** Everything from an app is inserted as text, and the content security policy forbids
+  inline scripts. The report is served in a sandbox.
 
 ## Rules
 

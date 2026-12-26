@@ -8,6 +8,11 @@ Install Argus and the tools it runs on $WANT_NAME.
 
   $0 [options]
 
+  --cli         the command line only
+  --web         the web version only: open Argus in a browser, on this or another computer
+  --both        the command line and the web version
+                Without one of these three, the script asks.
+
   --dynamic     also Frida, objection, mitmproxy, Drozer, RMS and bagbak
   --docker      also MobSF, ohmyg0sh and AndroBugs, which run in Docker
   --advanced    also Ghidra, Appshark and Mariana Trench (about 1.5 GB)
@@ -30,10 +35,13 @@ run() {
   fi
 }
 
-DRY_RUN=0 FORCE=0 MINIMAL=0
+DRY_RUN=0 FORCE=0 MINIMAL=0 EDITION=
 GROUPS_WANTED=(core)
 while [ $# -gt 0 ]; do
   case $1 in
+    --cli) EDITION=cli ;;
+    --web) EDITION=web ;;
+    --both) EDITION=both ;;
     --dynamic) GROUPS_WANTED+=(dynamic) ;;
     --docker) GROUPS_WANTED+=(docker) ;;
     --advanced) GROUPS_WANTED+=(advanced) ;;
@@ -54,6 +62,32 @@ if [ "$distro" != "$WANT_ID" ] && [ "$FORCE" = 0 ]; then
   echo "This script is for $WANT_NAME, but this system says it is \"$distro\"." >&2
   echo "Use the script for your distribution, or add --force to try anyway." >&2
   exit 1
+fi
+
+if [ -z "$EDITION" ]; then
+  # What is there already is kept, unless the user says otherwise.
+  EDITION=cli
+  if [ -e "$HOME/.local/bin/argus-web" ]; then EDITION=both; fi
+  if [ -t 0 ] && [ -t 1 ]; then
+    cat <<'EOF'
+How do you want to use Argus?
+
+  1) Command line     guided scans and a console in the terminal
+  2) Web              a page in your browser, on this or another computer
+  3) Both
+
+EOF
+    while :; do
+      read -r -p "Your choice [3]: " answer || answer=
+      case $answer in
+        1 | cli) EDITION=cli ;;
+        2 | web) EDITION=web ;;
+        3 | both | "") EDITION=both ;;
+        *) echo "Please type 1, 2 or 3."; continue ;;
+      esac
+      break
+    done
+  fi
 fi
 
 wants() { [[ " ${GROUPS_WANTED[*]} " == *" $1 "* ]]; }
@@ -116,7 +150,7 @@ if ! "$home/app/bin/python" -c '' 2>/dev/null; then
 fi
 # A dropped connection is the most common reason for this step to fail, so it gets three tries.
 for try in 1 2 3; do
-  run "$home/app/bin/pip" install -q --disable-pip-version-check --upgrade "$here" && break
+  run "$home/app/bin/pip" install -q --disable-pip-version-check --upgrade "$here$([ "$EDITION" = cli ] || echo '[web]')" && break
   if [ "$try" = 3 ]; then
     echo "Python packages could not be downloaded. Check your connection or proxy, then run this script again." >&2
     exit 1
@@ -127,6 +161,8 @@ done
 run mkdir -p "$HOME/.local/bin"
 run ln -sfn "$home/app/bin/argus-mobile" "$HOME/.local/bin/argus-mobile"
 run ln -sfn "$home/app/bin/argus" "$HOME/.local/bin/argus"
+if [ "$EDITION" = web ]; then run rm -f "$HOME/.local/bin/argus-cli"; else run ln -sfn "$home/app/bin/argus-cli" "$HOME/.local/bin/argus-cli"; fi
+if [ "$EDITION" = cli ]; then run rm -f "$HOME/.local/bin/argus-web"; else run ln -sfn "$home/app/bin/argus-web" "$HOME/.local/bin/argus-web"; fi
 
 failed=0
 if [ "$MINIMAL" = 0 ]; then
@@ -151,4 +187,5 @@ esac
 if wants docker && [ "$MINIMAL" = 0 ]; then
   echo "Start MobSF with: argus mobsf start"
 fi
-echo "Start a guided scan with: argus"
+[ "$EDITION" = web ] || echo "Start the command line with: argus-cli   (or: argus)"
+[ "$EDITION" = cli ] || echo "Start the web version with:  argus-web   (then open https://localhost:8765)"

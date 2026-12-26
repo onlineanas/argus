@@ -49,6 +49,20 @@ The device was Android 9 (x86-64), rooted, in an emulator without hardware accel
 - Drozer found the SQL injection and the open provider in InsecureBankv2. The storage check found planted credentials.
   objection listed the activities, and RMS was reachable from this computer only.
 
+## The web version
+
+| What | How |
+|---|---|
+| Install with `--minimal --both`, start, sign in over HTTPS, upload, built-in scan | Fresh containers of Kali (Python 3.14), Parrot (3.13), Ubuntu 24.04 (3.12) and 22.04 (3.10) |
+| Full scans, with MobSF 4.7.2 | InsecureBankv2 and UnCrackable-L1.ipa |
+| Every page | Chrome, in light and dark, and at the width of a phone |
+| Extracted data | InsecureBankv2, and a small app made for this with planted keys, a password, a PIN, emails and a phone number |
+| MobSF started from the Tools page | Docker on one machine |
+| Missing Python packages | Installed by `argus-web` itself; with no package index it prints the reason and the command |
+
+**Not tested:** device phases and outside services started from the web, updating an outdated tool or Argus itself from the Tools
+page, Firefox and Safari, and the nginx, systemd and SSH tunnel examples in [WEB.md](WEB.md).
+
 ## Only tested with stand-ins
 
 | What | Why |

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Argus</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="jump" href="#main">Skip to content</a>
+<div id="root"><noscript><p class="noscript">Argus needs JavaScript. Allow it for this address and reload the page.</p></noscript></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+
+<template id="help">
+  <nav class="toc" aria-label="On this page">
+    <a href="#/help/first">Your first scan</a>
+    <a href="#/help/options">Scan options</a>
+    <a href="#/help/results">Reading the results</a>
+    <a href="#/help/mobsf">MobSF</a>
+    <a href="#/help/device">Testing on a device</a>
+    <a href="#/help/tools">Tools and updates</a>
+    <a href="#/help/hosting">Access from other computers</a>
+    <a href="#/help/problems">When something goes wrong</a>
+    <a href="#/help/cli">The command line</a>
+  </nav>
+  <div class="prose">
+    <section id="help-first">
+      <h2>Your first scan</h2>
+      <ol>
+        <li>Open <a href="#/">Scans</a> and drop an APK or IPA on the page, or choose the file. Argus reads it straight away and shows its hashes, package name, version, permissions, components and signing certificate. Nothing has been scanned yet.</li>
+        <li>Check which phases are switched on. The defaults suit most apps.</li>
+        <li>Confirm that you are authorized to test the app, then select <b>Start scan</b>. Testing an app without permission is illegal in most countries.</li>
+        <li>Findings appear while the scan runs. You can leave the page; the scan continues on the server.</li>
+        <li>Download the report under <b>Reports</b>, as HTML, Markdown, JSON or SARIF.</li>
+      </ol>
+      <p>Split apps (<code>.apks</code>, <code>.xapk</code>) have to be unzipped first: scan the base APK inside. An app bundle (<code>.aab</code>) has to be built into an APK with bundletool.</p>
+    </section>
+    <section id="help-options">
+      <h2>Scan options</h2>
+      <dl>
+        <dt>Phases</dt><dd>Each phase is one tool or built-in check. A phase that is not installed is skipped, and the report says so. Install it under <a href="#/tools">Tools</a>.</dd>
+        <dt>Advanced phases</dt><dd>Ghidra, Mariana Trench, Appshark and others go deeper and can take many minutes each. They are off until you switch them on.</dd>
+        <dt>Outside services</dt><dd>Off by default, so nothing about the app leaves the server. When on, the app's hash and the names of its libraries go to the services you have keys for, and to OSV. The file itself is sent only if you also allow uploading.</dd>
+        <dt>Connected device</dt><dd>Runs the app on a test device attached to the server. See <a href="#/help/device">Testing on a device</a>.</dd>
+        <dt>Time limit</dt><dd>Every phase has its own limit. A number here replaces all of them. A phase that runs out of time is stopped and the scan goes on.</dd>
+        <dt>Show secrets in full</dt><dd>Reports normally show only the first characters of a password or key. In full, the report itself becomes confidential.</dd>
+      </dl>
+    </section>
+    <section id="help-results">
+      <h2>Reading the results</h2>
+      <dl>
+        <dt>Overview</dt><dd>Hashes, package details, certificate and what the app is built with.</dd>
+        <dt>Findings</dt><dd>Everything the tools reported, worst first. Filter by severity, tool or text, and open a finding for the evidence, the place in the app and the fix.</dd>
+        <dt>Extracted data</dt><dd>Passwords, keys, tokens and similar values found in the app, grouped by kind.</dd>
+        <dt>Permissions and Components</dt><dd>What the app may do, and which of its parts other apps can start. "Exported" without a permission deserves a look.</dd>
+        <dt>MobSF</dt><dd>MobSF's score, trackers, addresses and domains. Its findings are in the common list too.</dd>
+        <dt>Phases</dt><dd>What ran, for how long, and why anything did not.</dd>
+      </dl>
+      <p>Findings are leads for a person to confirm, not proof. A clean report does not mean a safe app.</p>
+    </section>
+    <section id="help-mobsf">
+      <h2>MobSF</h2>
+      <p>MobSF runs in Docker next to Argus. Under <a href="#/tools">Tools</a>, select <b>Start MobSF</b>. The first time, this downloads about 800 MB. Argus creates the key and connects by itself, and scans include MobSF from then on. This private MobSF has no internet access.</p>
+      <p>If you already run a MobSF server, enter its address and API key under <a href="#/settings">Settings</a> instead.</p>
+    </section>
+    <section id="help-device">
+      <h2>Testing on a device</h2>
+      <p>Connect the device to the computer that runs Argus, not to the one with the browser. Android needs an emulator or a rooted device with USB debugging. iOS needs a jailbroken device with Frida. Argus checks the device before it starts and skips these phases if there is none.</p>
+      <p>On that computer, <code>argus device setup</code> prepares an Android device.</p>
+    </section>
+    <section id="help-tools">
+      <h2>Tools and updates</h2>
+      <p>Each time Argus starts, and once a day after that, it compares your tools with their latest releases. <b>Update available</b> on the <a href="#/tools">Tools</a> page means a newer one is out; the button installs it. Nothing is updated without you. Only the names of the tools are looked up, never anything about your apps.</p>
+      <p>Tools marked with an <code>apt</code> command come from your system: run that command on the server.</p>
+    </section>
+    <section id="help-hosting">
+      <h2>Access from other computers</h2>
+      <p>By default only the computer that runs Argus can open this page. To reach it from your network, start it like this:</p>
+      <pre>argus-web --host 0.0.0.0</pre>
+      <p>Then open <code>https://</code>, the address of that computer, and <code>:8765</code>. If you use a name instead of an address, add <code>--allow-host</code> and the name.</p>
+      <p>The browser warns about the certificate the first time, because it was made on your own server and no outside company vouches for it. Compare the fingerprint in the browser with the one in the server's terminal, then accept it. To use your own certificate, start with <code>--cert</code> and <code>--key</code>.</p>
+      <p>Do not put Argus on the public internet. There is one account, and whoever signs in can start tools on the server.</p>
+    </section>
+    <section id="help-problems">
+      <h2>When something goes wrong</h2>
+      <dl>
+        <dt>A phase failed or timed out</dt><dd>The reason is under Phases. The other results are still valid. Give slow phases more time with a higher limit.</dd>
+        <dt>A scan was interrupted</dt><dd>Select Resume. Finished phases are not repeated.</dd>
+        <dt>A tool cannot be installed</dt><dd>The output on the Tools page ends with the reason. Most often a system package or the internet connection is missing.</dd>
+        <dt>Forgotten password</dt><dd>Stop the server, run <code>argus-web --set-password</code> on it, and start it again. Scans are kept.</dd>
+        <dt>The file is refused as too large</dt><dd>Start the server with a higher <code>--max-upload</code>, in MB.</dd>
+        <dt>Missing Python packages</dt><dd><code>argus-web</code> notices this when it starts and installs them into its own environment. If that fails, it prints the command to run.</dd>
+      </dl>
+    </section>
+    <section id="help-cli">
+      <h2>The command line</h2>
+      <p>The command line and this page use the same tools, keys and settings.</p>
+      <table><tbody>
+        <tr><td><code>argus-cli</code></td><td>The interactive console, same as <code>argus</code></td></tr>
+        <tr><td><code>argus scan app.apk</code></td><td>A guided scan in the terminal</td></tr>
+        <tr><td><code>argus-web</code></td><td>This web version, same as <code>argus web</code></td></tr>
+        <tr><td><code>argus install all</code></td><td>Install every tool</td></tr>
+        <tr><td><code>argus versions</code></td><td>Compare tools with their latest releases</td></tr>
+      </tbody></table>
+      <p>The full guides are on <a href="https://github.com/onlineanas/argus/tree/main/docs" target="_blank" rel="noreferrer">GitHub</a>.</p>
+    </section>
+  </div>
+</template>
+</body>
+</html>
