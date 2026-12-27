@@ -7,6 +7,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -97,6 +98,12 @@ def test_tags_without_git(monkeypatch):
     body = b"003f1111 refs/tags/v1.2.0\n003f2222 refs/tags/v1.10.0\n00423333 refs/tags/v1.10.0^{}\n003d4444 refs/heads/main\n"
     monkeypatch.setattr(versions, "_open", lambda *a: ("", body))
     assert versions.github_tags("a/b") == ["v1.2.0", "v1.10.0"]
+
+
+def test_a_slow_install_says_that_it_goes_on(capsys):
+    with installer.patience("quark", every=0.05):
+        time.sleep(0.2)
+    assert "still installing quark" in capsys.readouterr().out
 
 
 # -- install.sh ---------------------------------------------------------------------------------------

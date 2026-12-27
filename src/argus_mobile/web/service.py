@@ -230,7 +230,7 @@ def enable(folder: Path, options: list[str]) -> None:
     if running(folder) is not None:
         stop(folder)
     if os.geteuid():
-        say("[*] Your password is needed to add the service.")
+        say("[*] Adding the service needs sudo, which may ask for your password.")
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / NAME
         file.write_text(unit(options), encoding="utf-8")

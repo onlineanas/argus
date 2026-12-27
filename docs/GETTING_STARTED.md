@@ -33,7 +33,8 @@ The same command works on every system. It takes 2 to 5 minutes, longer in a slo
 
 1. **Checks this computer:** system, disk space, memory, Python, Java. What is missing is marked `[need]`, with the reason.
 2. **Asks before it installs system packages.** Press Enter for yes.
-3. **Installs Argus.** If your Python is older than 3.10 or missing, Argus gets its own copy. Your system's Python is not changed.
+3. **Installs Argus.** It needs Python 3.10 or newer. If yours is older or missing, Argus gets its own copy. Your system's Python is
+   not changed, because other programs need it.
 4. **Adds the commands** `argus`, `argus-cli` and `argus-web`, which work in every terminal right away.
 5. **Installs the security tools**, tests everything, and offers to start the web version.
 
@@ -154,7 +155,7 @@ sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapf
 
 ## When a step fails
 
-The installer tries each step twice. If that does not help, it shows the last lines of the error, says what to do in plain words, and
+The installer repairs common problems by itself, such as half-installed packages or a wrong clock, and tries again. If that does not help, it shows the last lines of the error, says what to do in plain words, and
 waits. Fix it in a second terminal, then press **Enter** to try again. **s** goes on without that part, **q** stops. After stopping,
 run `bash install.sh` again; it continues where it was.
 

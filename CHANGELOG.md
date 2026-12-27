@@ -10,7 +10,8 @@ Made for people who start from an empty computer or virtual machine.
 - Ubuntu 18.04 and 20.04 and Debian 11 and 12 are supported next to Ubuntu 22.04 and 24.04, Kali and Parrot
 - It first checks the system, disk, memory, Python and Java, lists what is missing or too old with the reason, and asks before it installs
 - No Python, or one older than 3.10? Argus gets its own copy, and the system's stays as it is
-- Each step is tried twice. If it still fails, the installer says in plain words what to do and waits: Enter tries again, s goes on without it
+- When a step fails, the installer repairs common causes by itself and tries again: broken or half-installed packages, damaged package lists, a wrong clock, a full package cache
+- If it still fails, the installer says in plain words what to do and waits: Enter tries again, s goes on without it
 - Known cures for a full disk, a wrong clock, updates running in the background, broken or expired package sources, a VirtualBox network that is off, and more
 - `argus`, `argus-cli` and `argus-web` work in every terminal right away, also for root. Fixes `argus-web: command not found`
 - Says so when another program called `argus` is installed, such as Ubuntu's network monitor, which stops with `buffer overflow detected`

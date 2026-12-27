@@ -19,10 +19,15 @@ a full scan of InsecureBankv2 (APK) and UnCrackable-L1 (IPA), and `argus-web sta
 | Kali rolling | None, own | 2 min | 3 s | Same | Same |
 | Parrot Security | None, own | 2 min | 3 s | Same | Same |
 
-These were containers. 
+These were containers. Two real virtual machines (QEMU, without hardware acceleration, so far slower than usual) were used as well:
 
-When things go wrong: no internet, a refused question, no sudo, and a disk with less than 1 GB were tried in a terminal. The installer
-said what to do each time and changed nothing it should not.
+- **Ubuntu 18.04 with 1 GB of memory:** `--minimal`, a scan, `argus-web enable`, a restart, after which the page answered without anyone signing in,
+  then `disable` and `--uninstall`.
+- **Ubuntu 24.04 with 2 GB:** the full install in a terminal with its questions, and the web page opened from the host through a
+  forwarded port, as described for VirtualBox.
+
+When things go wrong: no internet, a refused question, no sudo, and a disk with less than 1 GB, packages with missing parts and an interrupted installation were tried in a terminal. The installer
+repaired the last two by itself and said what to do for the others.
 
 **Not covered:** VirtualBox itself, computers with an ARM processor, and Linux Mint or other relatives. `--dynamic`, `--docker` and
 `--advanced` were last run with version 1.0.2.

@@ -5,6 +5,7 @@ Every tool is separate: one that cannot be installed is reported with its reason
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import platform
@@ -14,6 +15,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -585,6 +588,22 @@ def _has_extra(extra: str) -> bool:
     return bool(needed)
 
 
+@contextlib.contextmanager
+def patience(name: str, every: float = 60):
+    """On a slow computer one tool can take ten minutes. Say that it is still going, so nobody gives up."""
+    done, begun = threading.Event(), time.monotonic()
+
+    def tell() -> None:
+        while not done.wait(every):
+            info(f"still installing {name}, {round((time.monotonic() - begun) / 60)} min so far; slow computers need this long")
+
+    threading.Thread(target=tell, daemon=True).start()
+    try:
+        yield
+    finally:
+        done.set()
+
+
 def install(names: list[str], update: bool = False, dry_run: bool = False, force: bool = False) -> dict[str, str]:
     """Install what is missing. Returns the tools that failed, with the reason. ``force`` starts over."""
     failed: dict[str, str] = {}
@@ -614,7 +633,8 @@ def install(names: list[str], update: bool = False, dry_run: bool = False, force
             continue
         info(f"Installing {name} …")
         try:
-            state[name] = recipe.install()
+            with patience(name):
+                state[name] = recipe.install()
             record(name, state[name])
         # One tool's surprise must not stop the others, whatever kind of error it is.
         except Exception as exc:  # noqa: BLE001

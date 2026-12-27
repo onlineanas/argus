@@ -25,6 +25,7 @@ Running it again is safe: what is already there is kept, and what is missing is 
 HELP
 }
 
+sudo=()  # filled when it is needed
 DRY_RUN=0 MINIMAL=0 WEB=1 ASK=1 UNINSTALL=0
 GROUPS_WANTED=(core)
 arguments=("$@")
@@ -132,7 +133,7 @@ explain() {  # reads the end of the log and prints advice in plain words
     *"not valid yet"* | *"certificate is not yet valid"*)
       echo "The clock of this computer is wrong. That is common in a virtual machine that was paused."
       echo "Set it with:  sudo timedatectl set-ntp true     and check it with:  date" ;;
-    *"No space left"*)
+    *"No space left"* | *"enough free space"*)
       echo "The disk is full. Free some space, or make the virtual disk bigger. See:  df -h /"
       echo "Only Argus's own checks need much less:  bash install.sh --minimal" ;;
     *NO_PUBKEY* | *EXPKEYSIG* | *"is not signed"*)
@@ -187,13 +188,33 @@ logged() {  # what, command...: run it with its output in the log
   return $code
 }
 
+# What can be put right without the person. Reads the last error; true when something was done.
+repair() {
+  local text
+  [ "$DRY_RUN" = 0 ] && { [ "$(id -u)" = 0 ] || [ ${#sudo[@]} != 0 ]; } || return 1
+  text=$(last_output | tail -n 60)
+  case $text in
+    *"dpkg was interrupted"*)
+      logged "Repair: finishing an interrupted installation" "${sudo[@]+"${sudo[@]}"}" env DEBIAN_FRONTEND=noninteractive dpkg --configure -a ;;
+    *"unmet dependencies"* | *"fix-broken"*)
+      logged "Repair: installing what other packages are missing" packages --no-remove --fix-broken install ;;
+    *"not valid yet"* | *"not yet valid"*)
+      command -v timedatectl >/dev/null && logged "Repair: setting the clock" "${sudo[@]+"${sudo[@]}"}" timedatectl set-ntp true && sleep 8 ;;
+    *"Hash Sum mismatch"* | *"problem with MergeList"* | *"could not be parsed or opened"*)
+      logged "Repair: fetching damaged package lists again" "${sudo[@]+"${sudo[@]}"}" sh -c 'rm -rf /var/lib/apt/lists/*' && logged "Reading the package lists" refresh ;;
+    *"No space left"* | *"enough free space"*)
+      logged "Repair: removing downloaded packages that are not needed any more" packages clean ;;
+    *) return 1 ;;
+  esac
+}
+
 # attempt must|may, what, command...: two tries, then advice and a question. 1 means it was skipped.
 attempt() {
   local kind=$1 what=$2 answer
   shift 2
   while :; do
     if logged "$what" "$@"; then [ "$DRY_RUN" = 1 ] || good "$what"; return 0; fi
-    sleep 3
+    repair || sleep 3
     if logged "$what, second try" "$@"; then good "$what"; return 0; fi
     printf '\n  %s[x]    This did not work: %s%s\n\n' "$red" "$what" "$plain"
     grep -v '^$' "$log" | tail -n 4 | cut -c1-200 | sed 's/^/         | /'
@@ -300,7 +321,6 @@ fi
 
 # -- 2. system packages ---------------------------------------------------------------------------------
 
-sudo=()
 become_root() {
   [ "$(id -u)" != 0 ] || return 0
   if ! command -v sudo >/dev/null; then
@@ -366,8 +386,13 @@ else
   if ! logged "Installing ${#missing[@]} packages" packages install --no-install-recommends "${missing[@]}" \
     && ! { gone && note "$PRETTY_NAME is no longer supported by Debian; a newer release is safer" \
       && logged "Installing them from the main archive instead" without_security "${missing[@]}"; }; then
-    [ "$DRY_RUN" = 1 ] || note "Not everything could be installed together. Trying one package at a time"
-    for package in "${missing[@]}"; do
+    repaired=0
+    if repair && logged "Installing ${#missing[@]} packages again" packages install --no-install-recommends "${missing[@]}"; then
+      repaired=1
+      good "Installed: ${missing[*]}"
+    fi
+    [ "$DRY_RUN" = 1 ] || [ $repaired = 1 ] || note "Not everything could be installed together. Trying one package at a time"
+    [ $repaired = 1 ] || for package in "${missing[@]}"; do
       attempt may "$package" one_package "$package" || absent+=("$package")
     done
   elif [ "$DRY_RUN" = 0 ]; then
