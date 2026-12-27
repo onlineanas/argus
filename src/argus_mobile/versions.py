@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -13,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Iterable
 
+from . import installer
 from .tools.base import Tool
 
 TIMEOUT = 8
@@ -84,13 +83,14 @@ def github_latest(source: str) -> str:
             return tag
     except (urllib.error.URLError, OSError):
         pass
-    done = subprocess.run(
-        ["git", "ls-remote", "--tags", "--refs", f"https://github.com/{repo}"],
-        capture_output=True, text=True, timeout=TIMEOUT * 3, check=True, stdin=subprocess.DEVNULL,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-    )
-    tags = [line.split("refs/tags/", 1)[1] for line in done.stdout.splitlines() if "refs/tags/" in line]
-    return newest_tag(t for t in tags if t.startswith(prefix))
+    return newest_tag(t for t in github_tags(repo) if t.startswith(prefix))
+
+
+def github_tags(repo: str) -> list[str]:
+    """What ``git ls-remote --tags`` asks for, without needing git or the API's quota."""
+    _, body = _open(f"https://github.com/{repo}.git/info/refs?service=git-upload-pack")
+    text = body.decode("utf-8", "replace")
+    return [tag for tag in re.findall(r"refs/tags/([^\s\0]+)", text) if not tag.endswith("^{}")]
 
 
 def newest_tag(tags: Iterable[str]) -> str:
@@ -104,7 +104,7 @@ def latest(source: str) -> str | None:
     kind, _, name = source.partition(":")
     try:
         return {"pypi": pypi_latest, "github": github_latest, "npm": npm_latest}[kind](name)
-    except (urllib.error.URLError, OSError, ValueError, KeyError, subprocess.SubprocessError):
+    except (urllib.error.URLError, OSError, ValueError, KeyError):
         return None
 
 
@@ -120,6 +120,8 @@ def check(tools: Iterable[Tool], online: bool = True) -> list[VersionInfo]:
     def one(tool: Tool) -> VersionInfo:
         installed = tool.version() if tool.is_installed() else None
         newest = latest(tool.latest) if online and tool.latest else None
+        if tool.id in installer.held():
+            newest = None  # The newest one does not start on this system, so do not suggest it.
         outdated = key(installed) < key(newest) if installed and newest and key(newest) else None
         if newest:
             newest = plain(newest)

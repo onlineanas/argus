@@ -5,7 +5,7 @@ There are three ways to use Argus, all with the same tools and settings:
 | | Start | Guide |
 |---|---|---|
 | Console | `argus` | [CONSOLE.md](CONSOLE.md) |
-| Web version | `argus-web` | [WEB.md](WEB.md) |
+| Web version | `argus-web start` | [WEB.md](WEB.md) |
 | One command | `argus scan` | This page |
 
 `argus-cli` and `argus` are the same command.
@@ -141,4 +141,4 @@ argus-results/com.example.app-20261226-131430/
 ## Cannot find the command
 
 Debian and Kali have an unrelated network program that is also called `argus`. If you use it, start this one as
-`argus-cli` or `argus-mobile`. All names are installed in `~/.local/bin`, which must be on your `PATH`.
+`argus-cli` or `argus-mobile`. They work in every terminal, because the installer puts them in `/usr/local/bin`.

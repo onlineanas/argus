@@ -78,7 +78,6 @@ def check_storage() -> list[Result]:
 def check_programs() -> list[Result]:
     results = []
     for name, why, fix in (
-        ("git", "fetches some tools and finds releases", "sudo apt install git"),
         ("java", "JADX, Apktool and others need it", "sudo apt install default-jre-headless"),
         ("adb", "device phases need it", "sudo apt install adb"),
         ("apksigner", "checks signatures", "sudo apt install apksigner"),
@@ -87,7 +86,7 @@ def check_programs() -> list[Result]:
     ):
         path = proc.which(name)
         if not path:
-            results.append(Result("warn" if name in ("git", "java") else "info", name, f"not installed; {why}", fix))
+            results.append(Result("warn" if name == "java" else "info", name, f"not installed; {why}", fix))
             continue
         code, text = _output(path, "-version" if name == "java" else "--version")
         lines = [ln for ln in text.strip().splitlines() if "JAVA_" not in ln] or [""]

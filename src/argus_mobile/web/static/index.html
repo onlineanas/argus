@@ -79,7 +79,8 @@
     <section id="help-hosting">
       <h2>Access from other computers</h2>
       <p>By default only the computer that runs Argus can open this page. To reach it from your network, start it like this:</p>
-      <pre>argus-web --host 0.0.0.0</pre>
+      <pre>argus-web stop
+argus-web start --host 0.0.0.0</pre>
       <p>Then open <code>https://</code>, the address of that computer, and <code>:8765</code>. If you use a name instead of an address, add <code>--allow-host</code> and the name.</p>
       <p>The browser warns about the certificate the first time, because it was made on your own server and no outside company vouches for it. Compare the fingerprint in the browser with the one in the server's terminal, then accept it. To use your own certificate, start with <code>--cert</code> and <code>--key</code>.</p>
       <p>Do not put Argus on the public internet. There is one account, and whoever signs in can start tools on the server.</p>
@@ -90,7 +91,8 @@
         <dt>A phase failed or timed out</dt><dd>The reason is under Phases. The other results are still valid. Give slow phases more time with a higher limit.</dd>
         <dt>A scan was interrupted</dt><dd>Select Resume. Finished phases are not repeated.</dd>
         <dt>A tool cannot be installed</dt><dd>The output on the Tools page ends with the reason. Most often a system package or the internet connection is missing.</dd>
-        <dt>Forgotten password</dt><dd>Stop the server, run <code>argus-web --set-password</code> on it, and start it again. Scans are kept.</dd>
+        <dt>Forgotten password</dt><dd>On the server, run <code>argus-web password</code>, then <code>argus-web start</code>. Scans are kept.</dd>
+        <dt>After a restart of the computer</dt><dd>Run <code>argus-web start</code> again, or <code>argus-web enable</code> once to have it start by itself.</dd>
         <dt>The file is refused as too large</dt><dd>Start the server with a higher <code>--max-upload</code>, in MB.</dd>
         <dt>Missing Python packages</dt><dd><code>argus-web</code> notices this when it starts and installs them into its own environment. If that fails, it prints the command to run.</dd>
       </dl>

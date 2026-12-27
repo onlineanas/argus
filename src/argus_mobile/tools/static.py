@@ -190,7 +190,8 @@ class Quark(Tool):
     def run(self, target: Target, config: RunConfig, timeout: int) -> PhaseResult:
         out = fresh(config.workdir(self.id)) / "quark.json"
         # It leaves a log in the current folder.
-        proc.run([self.binary(), "-a", str(target.path), "-s", "-o", str(out)], timeout, log(config, self), out.parent)
+        rules = proc.tools_home() / "opt" / "quark-rules" / "rules"
+        proc.run([self.binary(), "-a", str(target.path), "-s", *(["-r", str(rules)] if rules.is_dir() else []), "-o", str(out)], timeout, log(config, self), out.parent)
         data = read_json(out, self.name)
         findings = []
         for crime in data.get("crimes", []):

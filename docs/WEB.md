@@ -13,29 +13,13 @@ the command line, so you can install one or both.
 ## Install
 
 ```bash
+sudo apt update && sudo apt install -y git
 git clone https://github.com/onlineanas/argus.git && cd argus
-./install-kali.sh        # or ./install-ubuntu.sh, or ./install-parrot.sh
+bash install.sh
 ```
 
-The script asks how you want to use Argus:
-
-```
-  1) Command line     guided scans and a console in the terminal
-  2) Web              a page in your browser, on this or another computer
-  3) Both
-```
-
-To answer in advance, for example in a script, add `--cli`, `--web` or `--both`. Without a terminal to ask in, the command line
-version is installed. Run the script again to change your mind; tools, settings and scans are kept.
-
-| You chose | Commands |
-|---|---|
-| Command line | `argus-cli`, or `argus` for short |
-| Web | `argus-web` |
-| Both | Both of them |
-
-`argus` is there in every case, because it also installs and updates the tools. The other install options, such as `--docker` for
-MobSF, are in the [README](../README.md#install).
+This installs the web version, the command line and the tools, and offers to start the web version at the end. Every step is explained
+in [Getting started](GETTING_STARTED.md). For MobSF, add `--docker`.
 
 **Without the script**, for example in your own Python 3.10 or newer environment:
 
@@ -49,24 +33,40 @@ python3 -m venv ~/argus-env
 ## Start
 
 ```bash
-argus-web
+argus-web start
 ```
 
 ```
-Argus web 1.0.2
-    https://localhost:8765
+[+] The web version is running. Open this in your browser:
 
-[+] First start. Your password is  K3Uiq1qkXngkhC5D
+        https://localhost:8765
+
+    or this link, which signs you in once without the password:
+
+        https://localhost:8765/signin/…
+
+    Password:  K3Uiq1qkXngkhC5D
+    Note it now; it is not shown again.
 ```
 
 1. **Note the password.** It is made up on the first start and not shown again. Change it under Settings, or with
-   `argus-web --set-password`.
-2. **Open the address.** On a desktop the browser opens by itself. The terminal also shows a link that signs you in once without
-   the password.
+   `argus-web password`.
+2. **Open the address**, or the link, which signs you in once without the password.
 3. **Accept the certificate.** Argus made it on your computer, so the browser does not know it and warns the first time. See
    [below](#the-certificate).
 
-Ctrl+C stops the server. A scan that was running is kept, and you can resume it.
+It runs in the background until you stop it or the computer restarts. No sudo is needed.
+
+| Command | Effect |
+|---|---|
+| `argus-web start`, `stop`, `restart` | Start in the background, stop, or both. A scan that was running is kept, and you can resume it |
+| `argus-web status` | Whether it runs, at which address, and whether it starts with the computer |
+| `argus-web enable`, `disable` | [Start it with the computer](#start-it-with-the-computer), or no longer |
+| `argus-web password` | Set a new password |
+| `argus-web logs` | Its last output |
+| `argus-web` | Run it in this terminal and open the browser. Ctrl+C stops it |
+
+[Options](#all-options) go after the command: `argus-web start --port 9000`.
 
 ## First scan
 
@@ -121,19 +121,22 @@ only with "Allow outside services" on, because the app is sent there.
 By default only the computer that runs Argus can open the page. To open it to your network:
 
 ```bash
-argus-web --host 0.0.0.0
+argus-web stop
+argus-web start --host 0.0.0.0
 ```
 
 The terminal lists the addresses, for example `https://192.168.1.20:8765`. If you use a name, say so, because Argus refuses names it
 does not know:
 
 ```bash
-argus-web --host 0.0.0.0 --allow-host argus.lan
+argus-web start --host 0.0.0.0 --allow-host argus.lan
 ```
 
 Open the port if you have a firewall: `sudo ufw allow from 192.168.1.0/24 to any port 8765 proto tcp`.
 
-**Without opening a port**, use an SSH tunnel. Start plain `argus-web` on the server, then on your own computer:
+For a virtual machine, see [VirtualBox](GETTING_STARTED.md#virtualbox-and-other-virtual-machines).
+
+**Without opening a port**, use an SSH tunnel. Type `argus-web start` on the server, then on your own computer:
 
 ```bash
 ssh -L 8765:localhost:8765 you@server      # and open https://localhost:8765
@@ -168,27 +171,13 @@ location / {
 
 ## Start it with the computer
 
-Start `argus-web` once by hand to get the password. Then save this as `~/.config/systemd/user/argus-web.service`:
-
-```ini
-[Unit]
-Description=Argus web
-
-[Service]
-ExecStart=%h/.local/bin/argus-web --no-browser
-Restart=on-failure
-TimeoutStopSec=60
-
-[Install]
-WantedBy=default.target
-```
-
 ```bash
-systemctl --user daemon-reload
-systemctl --user enable --now argus-web
-sudo loginctl enable-linger $USER          # also run while you are not signed in
-journalctl --user -u argus-web             # its output
+argus-web enable                    # add options if you use any: argus-web enable --host 0.0.0.0
+argus-web disable                   # no longer
 ```
+
+It asks for your sudo password, because it adds a system service, `/etc/systemd/system/argus-web.service`. The server itself still runs
+as your normal user. `argus-web stop`, `start`, `status` and `logs` keep working.
 
 ## Updates
 
@@ -215,12 +204,14 @@ Whoever signs in can upload files and start tools on the server, so treat the pa
 | What you see | What to do |
 |---|---|
 | `needs packages that are not usable yet` | Argus installs them into its own environment. If it cannot, it prints the reason and the command to run |
-| `this Python belongs to the system` | Run the install script again with `--web`. Argus does not change the system's Python |
-| `cannot listen on …: Address already in use` | Another program has the port. Choose another: `argus-web --port 9000` |
-| `already running with this data folder` | Open the page that is running, or stop it first |
+| `this Python belongs to the system` | Run `bash install.sh`. Argus does not change the system's Python |
+| `cannot listen on …: Address already in use` | Another program has the port. Choose another: `argus-web start --port 9000` |
+| `already running with this data folder` | `argus-web status` shows its address, `argus-web stop` stops it |
+| `argus-web: command not found` | Run `bash install.sh` again, with the newest version (`git pull`) |
+| It is gone after a restart | `argus-web start`, or `argus-web enable` once |
 | `This server does not answer to the name …` | Add `--allow-host` and that name |
 | The browser says the site sent an invalid response | Use `https://`, not `http://` |
-| Forgotten password | Stop the server, run `argus-web --set-password`, start it again. Scans are kept |
+| Forgotten password | `argus-web password`, then `argus-web start`. Scans are kept |
 | The file is larger than this server accepts | `--max-upload 3000`, in MB |
 | Docker is not usable | See [MobSF](#mobsf) |
 | A tool is missing or broken | `argus doctor` says what is wrong, and `argus doctor --fix` repairs what it can |

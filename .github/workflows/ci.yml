@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: pipx run ruff check .
-      - run: shellcheck install-*.sh scripts/*.sh
+      - run: shellcheck install*.sh
 
   install:
     name: install on ${{ matrix.name }}
@@ -37,28 +37,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Kali, image: "kalilinux/kali-rolling", script: install-kali.sh }
-          - { name: Ubuntu 22.04, image: "ubuntu:22.04", script: install-ubuntu.sh }
-          - { name: Ubuntu 24.04, image: "ubuntu:24.04", script: install-ubuntu.sh }
-          - { name: Parrot, image: "parrotsec/core", script: install-parrot.sh }
-    container: ${{ matrix.image }}
+          - { name: Kali, image: "kalilinux/kali-rolling" }
+          - { name: Parrot, image: "parrotsec/core" }
+          - { name: Ubuntu 18.04, image: "ubuntu:18.04" }
+          - { name: Ubuntu 20.04, image: "ubuntu:20.04" }
+          - { name: Ubuntu 22.04, image: "ubuntu:22.04" }
+          - { name: Ubuntu 24.04, image: "ubuntu:24.04" }
+          - { name: Debian 11, image: "debian:11" }
+          - { name: Debian 12, image: "debian:12" }
     steps:
+      # The steps run on the runner and start the system themselves, because the runner's own Node.js does not start in older ones.
       - uses: actions/checkout@v7
+      - name: An empty system
+        run: docker run -d --name system -v "$PWD:/argus:ro" ${{ matrix.image }} sleep 3600
       - name: Install Argus without the other tools
-        run: ./${{ matrix.script }} --minimal --both
+        run: docker exec system bash /argus/install.sh --minimal
       - name: Run it
+        run: docker exec -i system sh -ec 'argus versions --offline; argus-cli scan /argus/README.md --type file --authorized --non-interactive --fail-on none --output /tmp/run; test -s /tmp/run/report.md'
+      - name: Start the web version, open it and stop it
         run: |
-          ~/.local/bin/argus versions --offline
-          ~/.local/bin/argus scan README.md --type file --authorized --non-interactive --fail-on none --output /tmp/run
-          test -s /tmp/run/report.md
-          test -x ~/.local/bin/argus-cli
-      - name: Start the web version
+          docker exec system argus-web start --no-update-check
+          docker exec system sh -c 'curl -fsS --cacert ~/.local/share/argus/web/argus-web.crt https://localhost:8765/api/session' | grep '"signed_in":false'
+          docker exec system argus-web stop
+      - name: Install again, then remove it
         run: |
-          ~/.local/bin/argus-web --no-update-check > /tmp/web.log 2>&1 &
-          for _ in $(seq 30); do grep -q 'Ctrl+C' /tmp/web.log && break; sleep 1; done
-          python3 - <<'EOF'
-          import json, os, ssl, urllib.request
-          trust = ssl.create_default_context(cafile=os.path.expanduser("~/.local/share/argus/web/argus-web.crt"))
-          with urllib.request.urlopen("https://localhost:8765/api/session", context=trust) as reply:
-              assert json.load(reply)["signed_in"] is False
-          EOF
+          docker exec system bash /argus/install.sh --minimal
+          docker exec system bash /argus/install.sh --uninstall
+          ! docker exec system sh -c 'command -v argus-web'

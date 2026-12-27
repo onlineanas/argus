@@ -1,5 +1,7 @@
 # When something does not work
 
+Installing for the first time? [Getting started](GETTING_STARTED.md) explains each step and its usual problems.
+
 Start with this. It checks Python, Java, Docker, the network, disk space and whether every tool really starts:
 
 ```bash
@@ -13,16 +15,17 @@ One broken tool never stops a scan. Its phase is skipped or marked as failed, th
 
 | You see | Do this |
 |---|---|
-| `No usable Python 3.10 or newer was found` | `sudo apt install python3.12 python3.12-venv`, then run the installer again. It finds newer versions beside the system's own |
-| `ensurepip is not available` | `sudo apt install python3-venv` |
+| `argus: command not found` or `argus-web: command not found` | Open a new terminal. Still not? Run `git pull` and `bash install.sh`, as the user who wants to use it |
+| `*** buffer overflow detected ***`, or another program called `argus` starts | Ubuntu, Debian and Kali have a network monitor with that name. Use `argus-cli`, or `sudo apt remove argus-client argus-server` |
+| Your Python is too old or missing | Nothing. `bash install.sh` gives Argus its own and leaves the system's alone |
+| `ensurepip is not available` | `bash install.sh`, or `sudo apt install python3-venv` |
+| `cannot execute binary file`, or a `GLIBC_…` version `not found` | The tool is too new for your system. `argus-cli install NAME` picks one that fits, where there is one |
 | `externally-managed-environment` | You ran `pip` yourself. Use the installer or `argus install`; they never touch the system's Python |
 | Could not get the apt lock | Another program is installing updates. The installer waits five minutes; run it again after that |
-| `These system packages could not be installed` | The rest was installed. Run `sudo apt update`, then the installer again |
+| `These system packages could not be installed` | The rest was installed. Run `sudo apt update`, then `bash install.sh` again |
 | `certificate verify failed` | Your company's proxy replaces certificates. Set `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` to its certificate file |
 | `No matching distribution found` | That tool has no release for your Python. `argus install` tries your other Python versions by itself |
 | `Failed building wheel` | `sudo apt install build-essential python3-dev libffi-dev`, then `argus install NAME` |
-| `argus: command not found` | Add `~/.local/bin` to your `PATH`; the installer prints the line |
-| Another program called `argus` starts | Kali and Debian have a network tool with that name. Use `argus-cli` or `argus-mobile` |
 
 ## Scanning
 

@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.0.3 (2026-12-27)
+
+Made for people who start from an empty computer or virtual machine.
+
+### Installing
+
+- One command for every system: `bash install.sh`. The old script names still work and do the same
+- Ubuntu 18.04 and 20.04 and Debian 11 and 12 are supported next to Ubuntu 22.04 and 24.04, Kali and Parrot
+- It first checks the system, disk, memory, Python and Java, lists what is missing or too old with the reason, and asks before it installs
+- No Python, or one older than 3.10? Argus gets its own copy, and the system's stays as it is
+- Each step is tried twice. If it still fails, the installer says in plain words what to do and waits: Enter tries again, s goes on without it
+- Known cures for a full disk, a wrong clock, updates running in the background, broken or expired package sources, a VirtualBox network that is off, and more
+- `argus`, `argus-cli` and `argus-web` work in every terminal right away, also for root. Fixes `argus-web: command not found`
+- Says so when another program called `argus` is installed, such as Ubuntu's network monitor, which stops with `buffer overflow detected`
+- `--minimal` for small virtual machines, offered by itself when the disk is small, and `--uninstall`
+- git is no longer needed by any tool
+
+### Web version
+
+- `argus-web start`, `stop`, `restart`, `status` and `logs`: it runs in the background, so the terminal can be closed
+- `argus-web enable` starts it with the computer, `argus-web disable` turns that off
+- `argus-web password` sets a new password
+
+### Tools on older systems
+
+- radare2, mobsfscan and apksigner in versions that start on Ubuntu 18.04 and 20.04 and Debian 11. Before, some failed or found nothing there
+
+### Other
+
+- A new picture at the start and a new logo
+- [Getting started](docs/GETTING_STARTED.md), a guide for beginners: install, sudo, open the web version, after a restart, VirtualBox
+
 ## 1.0.2 (2026-12-26)
 
 ### Console

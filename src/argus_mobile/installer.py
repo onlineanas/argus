@@ -41,14 +41,14 @@ def run(*argv: object, timeout: int = 1200, cwd: Path | None = None) -> str:
     try:
         done = subprocess.run([str(a) for a in argv], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, timeout=timeout, cwd=cwd, text=True, errors="replace",
-                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "PIP_DISABLE_PIP_VERSION_CHECK": "1"})
+                              env={**os.environ, "PIP_DISABLE_PIP_VERSION_CHECK": "1"})
     except FileNotFoundError as exc:
         raise InstallError(f"{argv[0]} is not installed") from exc
     except subprocess.TimeoutExpired as exc:
         raise InstallError(f"{Path(str(argv[0])).name} took longer than {timeout}s") from exc
     if done.returncode:
         lines = [ln for ln in done.stdout.strip().splitlines() if ln.strip()]
-        # pip and git put the cause first and a general remark last.
+        # pip puts the cause first and a general remark last.
         cause = next((ln for ln in reversed(lines) if re.match(r"\s*(ERROR|fatal|error):", ln)), (lines or ["no output"])[-1])
         raise InstallError(hints.with_advice(f"{Path(str(argv[0])).name} failed: {cause.strip()[:300]}", done.stdout[-20000:]))
     return done.stdout
@@ -146,14 +146,12 @@ def github(repo: str) -> tuple[str, str]:
     return tag, re.sub(r"^\D*(?=\d)", "", tag)
 
 
-def clone(repo: str, name: str) -> Path:
-    git = need("git", hint="sudo apt install git")
-    opt().mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=opt()) as tmp:
-        fresh = Path(tmp) / "new"
-        run(git, "clone", "-q", "--depth", "1", f"{GITHUB}/{repo}", fresh)
-        shutil.rmtree(opt(name), ignore_errors=True)
-        fresh.rename(opt(name))
+def source(repo: str, name: str) -> Path:
+    """A project that is used from its source code, without needing git."""
+    top = next(p for p in fetch(f"{GITHUB}/{repo}/archive/HEAD.tar.gz", f"{name}.new").iterdir() if p.is_dir())
+    shutil.rmtree(opt(name), ignore_errors=True)
+    top.rename(opt(name))
+    shutil.rmtree(opt(f"{name}.new"), ignore_errors=True)
     return opt(name)
 
 
@@ -249,8 +247,31 @@ def jadx() -> str:
     return v
 
 
+def glibc() -> tuple[int, int]:
+    """The C library's version. Programs built for a newer one do not start."""
+    try:
+        return tuple(map(int, os.confstr("CS_GNU_LIBC_VERSION").split()[-1].split(".")[:2]))  # type: ignore[return-value]
+    except (AttributeError, OSError, ValueError):
+        return 99, 0
+
+
+# The last radare2 that starts on older systems, by the C library it needs.
+NEW_SEMGREP = (2, 34)
+OLD_RADARE2 = (((2, 35), ""), ((2, 29), "5.9.8"), ((0, 0), "5.7.8"))
+
+
+def held() -> frozenset[str]:
+    """Tools whose newest release does not start on this older system, so an older one is kept."""
+    return frozenset((*(["radare2"] if old_radare2() else []), *(["mobsfscan"] if glibc() < NEW_SEMGREP else [])))
+
+
+def old_radare2() -> str:
+    """Empty where the newest one works, from Ubuntu 22.04 and Debian 12 on."""
+    return next(version for least, version in OLD_RADARE2 if glibc() >= least)
+
+
 def radare2() -> str:
-    tag, v = github("radareorg/radare2")
+    tag, v = (old_radare2(),) * 2 if old_radare2() else github("radareorg/radare2")
     folder = fetch(f"{GITHUB}/radareorg/radare2/releases/download/{tag}/radare2_{v}_{'arm64' if ARM else 'amd64'}.deb", "radare2")
     libs = find(folder, "libr_core.so*").parent
     for name in ("rabin2", "radare2", "r2"):
@@ -275,11 +296,11 @@ def ipsw() -> str:
 
 
 def rcodesign() -> str:
-    out = run(need("git", hint="sudo apt install git"), "ls-remote", "--tags", "--refs", f"{GITHUB}/indygreg/apple-platform-rs")
-    tags = re.findall(r"refs/tags/apple-codesign/(\S+)", out)
-    if not tags:
-        raise InstallError("no apple-codesign release was found")
-    v = versions.newest_tag(tags)
+    prefix = "apple-codesign/"
+    try:
+        v = versions.newest_tag(t.removeprefix(prefix) for t in versions.github_tags("indygreg/apple-platform-rs") if t.startswith(prefix))
+    except (OSError, ValueError) as exc:
+        raise InstallError(f"no apple-codesign release was found: {exc}") from None
     name = f"apple-codesign-{v}-{'aarch64' if ARM else 'x86_64'}-unknown-linux-musl.tar.gz"
     folder = fetch(f"{GITHUB}/indygreg/apple-platform-rs/releases/download/apple-codesign%2F{v}/{name}", "rcodesign")
     launch("rcodesign", find(folder, "rcodesign"))
@@ -288,7 +309,8 @@ def rcodesign() -> str:
 
 def quark() -> str:
     folder = venv("quark", "quark-engine", commands=("quark", "freshquark"))
-    run(folder / "bin" / "freshquark")
+    # freshquark needs git and says nothing when the download fails.
+    source("quark-engine/quark-rules", "quark-rules")
     return pip_version(folder, "quark-engine")
 
 
@@ -297,7 +319,8 @@ def apkid() -> str:
 
 
 def mobsfscan() -> str:
-    folder = venv("mobsfscan", "mobsfscan", "semgrep")
+    # Newer semgrep releases carry no program for older systems, and pip installs them all the same.
+    folder = venv("mobsfscan", "mobsfscan", "semgrep" if glibc() >= NEW_SEMGREP else "semgrep<=1.157.0")
     # semgrep is found through PATH; keep it private to this tool.
     wrapper("mobsfscan", f'PATH="{folder}/bin:$PATH" exec "{folder}/bin/mobsfscan" "$@"')
     return pip_version(folder, "mobsfscan")
@@ -333,7 +356,7 @@ def mariana_trench() -> str:
 
 def apkhunt() -> str:
     need("java", hint="sudo apt install default-jre-headless")
-    folder = clone("Cyber-Buddy/APKHunt", "apkhunt")
+    folder = source("Cyber-Buddy/APKHunt", "apkhunt")
     env = venv("apkhunt", "-r", str(folder / "requirements.txt"))
     driver = folder / "argus_driver.py"
     driver.write_text(resources.files("argus_mobile").joinpath("data/apkhunt_driver.py").read_text())
@@ -344,7 +367,7 @@ def apkhunt() -> str:
 
 def stacoan() -> str:
     need("java", hint="sudo apt install default-jre-headless")
-    clone("vincentcox/StaCoAn", "stacoan")
+    source("vincentcox/StaCoAn", "stacoan")
     # Python 3.13 removed the cgi module StaCoAn still imports; legacy-cgi brings it back.
     env = venv("stacoan", "yattag", "colorama", *(["legacy-cgi"] if sys.version_info >= (3, 13) else []))
     wrapper("stacoan", f'exec "{env}/bin/python" stacoan.py "$@"')
@@ -366,7 +389,7 @@ CONTAINER = 'work=$1; shift\nexec docker run --rm --init --network none --user "
 
 def androbugs() -> str:
     path = docker()
-    folder = clone("AndroBugs/AndroBugs_Framework", "androbugs")
+    folder = source("AndroBugs/AndroBugs_Framework", "androbugs")
     run(path, "pull", "-q", "python:2.7-slim")
     wrapper("androbugs", f'{CONTAINER} -v "{folder}:/androbugs:ro" -w /tmp python:2.7-slim python -B /androbugs/androbugs.py "$@"')
     return "1.0.0"
@@ -405,7 +428,7 @@ def ghidra() -> str:
 def appshark() -> str:
     home = java(11)
     tag, v = github("bytedance/appshark")
-    rules = clone("bytedance/appshark", "appshark-rules")
+    rules = source("bytedance/appshark", "appshark-rules")
     folder = fetch(f"{GITHUB}/bytedance/appshark/releases/download/{tag}/AppShark-{v}-all.jar", "appshark")
     wrapper("appshark", f'cd "{rules}" && exec "{home}/bin/java" -jar "{folder}/appshark.jar" "$@"')
     return v
@@ -525,6 +548,8 @@ def present(name: str, state: dict[str, str]) -> bool:
 def newer(name: str, have: str) -> bool | None:
     """Whether there is an update for a tool. None means it could not be found out."""
     recipe = RECIPES[name]
+    if name in held():
+        return False
     pairs = [(have, recipe.source)]
     for package in recipe.also:
         try:

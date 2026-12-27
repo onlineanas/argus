@@ -24,6 +24,7 @@ from typing import Any
 
 from .. import __version__, proc, settings
 from ..ui import ask_secret, paint, say
+from . import service
 
 PORT = 8765
 NEEDS = ("flask", "cheroot", "cryptography")
@@ -35,6 +36,9 @@ class StartError(Exception):
 
 
 def options(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    p.formatter_class = argparse.RawDescriptionHelpFormatter
+    p.add_argument("action", nargs="?", choices=list(service.ACTIONS), metavar="ACTION", help="see below; without one it runs in this terminal")
+    p.epilog = "actions:\n" + "\n".join(f"  {name:<10} {text}" for name, text in service.ACTIONS.items())
     p.add_argument("--host", default="127.0.0.1", metavar="ADDRESS",
                    help="address to listen on; 0.0.0.0 lets other computers connect (default: this computer only)")
     p.add_argument("--port", type=int, default=PORT, help=f"default {PORT}")
@@ -111,6 +115,18 @@ def ensure_packages() -> None:
     os.execv(sys.executable, [sys.executable, "-m", "argus_mobile.web.launch", *sys.argv[1:]])
 
 
+def given(args: argparse.Namespace) -> list[str]:
+    """The options that differ from the defaults, to pass on to the server in the background."""
+    out = []
+    for action in options(argparse.ArgumentParser())._actions:
+        value = getattr(args, action.dest, None)
+        if not action.option_strings or action.dest in ("help", "set_password", "no_browser") or value in (None, action.default):
+            continue
+        for item in value if isinstance(value, list) else [value]:
+            out += [action.option_strings[0]] if item is True else [action.option_strings[0], str(item.resolve() if isinstance(item, Path) else item)]
+    return out
+
+
 # -- starting -----------------------------------------------------------------------------------------
 
 
@@ -124,7 +140,7 @@ def open_home(folder: Path) -> Any:
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
-        raise StartError("Argus web is already running with this data folder. Open its page, or stop it first.") from exc
+        raise StartError("Argus web is already running. See its address with: argus-web status     Stop it with: argus-web stop") from exc
     return lock
 
 
@@ -190,6 +206,9 @@ def serve(args: argparse.Namespace) -> int:
         raise StartError(f"cannot listen on {args.host}:{args.port}: {exc.strerror or exc}. "
                          "Another program may be using the port; choose another with --port.") from exc
     sys.unraisablehook = unraisable
+    if token := os.environ.pop("ARGUS_WEB_TOKEN", None):  # from argus-web start, which has shown the link
+        core.account.login_token = token
+    service.note(folder, addresses(args, pair is not None))
     announce(args, core, tls.fingerprint(pair[0]) if pair and not args.cert else None, pair is not None)
     core.components.watch()
 
@@ -204,6 +223,7 @@ def serve(args: argparse.Namespace) -> int:
         say("\n[*] Stopping. Running scans are kept and can be resumed.")
         core.close()
         server.stop()
+        service.forget(folder)
         lock.close()
     return 0
 
@@ -220,18 +240,22 @@ def unraisable(event: Any) -> None:
         sys.__unraisablehook__(event)
 
 
-def announce(args: argparse.Namespace, core: Any, fingerprint: str | None, secure: bool) -> None:
+def addresses(args: argparse.Namespace, secure: bool) -> list[str]:
     from . import tls
 
-    scheme = "https" if secure else "http"
     local = "localhost" if args.host in (*LOOPBACK, "0.0.0.0", "::") else args.host
     names = [local] if args.host in LOOPBACK else list(dict.fromkeys([local, *(a for a in tls.addresses(args.host) if a not in LOOPBACK)]))
+    return [f"{'https' if secure else 'http'}://{f'[{name}]' if ':' in name else name}:{args.port}" for name in names]
+
+
+def announce(args: argparse.Namespace, core: Any, fingerprint: str | None, secure: bool) -> None:
+    urls = addresses(args, secure)
     say(paint(f"\nArgus web {__version__}", "bold"))
-    for name in names:
-        say(f"    {scheme}://{f'[{name}]' if ':' in name else name}:{args.port}")
+    for url in urls:
+        say(f"    {url}")
     if core.account.first_password:
         say(f"\n[+] First start. Your password is  {paint(core.account.first_password, 'bold')}")
-        say("    Note it now; it is not shown again. Change it under Settings, or with: argus-web --set-password")
+        say("    Note it now; it is not shown again. Change it under Settings, or with: argus-web password")
     if fingerprint:
         say("\n[*] The certificate was made on this computer, so the browser warns once. Accept it if the SHA-256 fingerprint is\n"
             f"    {fingerprint}")
@@ -242,7 +266,7 @@ def announce(args: argparse.Namespace, core: Any, fingerprint: str | None, secur
     if os.geteuid() == 0:
         say(paint("[!] Running as root is not needed, and riskier: the tools open files you may not trust.", "yellow"))
     if sys.stdout.isatty():  # never in a log file
-        link = f"{scheme}://{local}:{args.port}/signin/{core.account.new_token()}"
+        link = f"{urls[0]}/signin/{core.account.new_token()}"
         say(f"\n[*] Sign in without the password, once:\n    {link}")
         if not args.no_browser and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and os.geteuid() != 0:
             threading.Timer(1, webbrowser.open, [link]).start()
@@ -252,8 +276,11 @@ def announce(args: argparse.Namespace, core: Any, fingerprint: str | None, secur
 def run(args: argparse.Namespace) -> int:
     proc.activate_tools_path()
     try:
+        if args.action:
+            ensure_packages()
+            return service.handle(args, home(), given(args), change_password)
         return serve(args)
-    except (StartError, settings.ConfigError) as exc:
+    except (StartError, service.ServiceError, settings.ConfigError) as exc:
         print(f"[-] argus-web: {exc}", file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):

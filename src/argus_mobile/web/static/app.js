@@ -146,7 +146,7 @@ function signIn() {
   h("img", { src: "/icon.svg", alt: "" }), h("div", null, h("h1", null, "Sign in to Argus"), h("p", { class: "muted" }, "Mobile app security testing")), note,
   h("label", { class: "field" }, h("span", null, "Password"), input),
   h("button", { class: "btn primary" }, "Sign in"),
-  h("p", { class: "muted small" }, "The password was shown in the terminal at the first start. To choose a new one, run ", h("code", null, "argus-web --set-password"), " there."))));
+  h("p", { class: "muted small" }, "The password was shown in the terminal at the first start. To choose a new one, run ", h("code", null, "argus-web password"), " there."))));
   input.focus();
 }
 

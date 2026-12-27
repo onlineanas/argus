@@ -227,7 +227,6 @@ def test_version_check_without_network(monkeypatch):
 
     monkeypatch.undo()
     monkeypatch.setattr(versions, "_open", down)
-    monkeypatch.setattr(versions.subprocess, "run", down)
     assert versions.latest("pypi:x") is None and versions.latest("github:a/b") is None
 
 
@@ -239,12 +238,14 @@ def test_newest_tag(tags, best):
 
 
 def test_old_date_style_tags_are_not_taken_for_the_latest(monkeypatch):
-    def refused(*_a, **_k):
-        raise OSError("refused")
+    listing = "".join(f"003fx refs/tags/{t}\n" for t in ("v20.08.91", "v3.1.99", "v3.1.763"))
 
-    listing = "".join(f"x\trefs/tags/{t}\n" for t in ("v20.08.91", "v3.1.99", "v3.1.763"))
-    monkeypatch.setattr(versions, "_open", refused)
-    monkeypatch.setattr(versions.subprocess, "run", lambda *_a, **_k: subprocess.CompletedProcess([], 0, listing))
+    def answer(url, method="GET"):
+        if method == "HEAD":
+            raise OSError("refused")
+        return url, listing.encode()
+
+    monkeypatch.setattr(versions, "_open", answer)
     assert versions.github_latest("blacktop/ipsw@v3.") == "v3.1.763"
 
 

@@ -8,3 +8,4 @@ dist/
 argus-results/
 *.apk
 *.ipa
+*.quark.log

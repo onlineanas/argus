@@ -11,9 +11,9 @@ from . import owasp
 from .model import SEVERITIES
 
 LOGO = ('<svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b6e75"/>'
-        '<path d="M4.500 16S9 8.500 16 8.500 27.500 16 27.500 16 23 23.500 16 23.500 4.500 16 4.500 16Z" fill="none" stroke="#e8f6f4" '
-        'stroke-width="2.200" stroke-linejoin="round"/><circle cx="16" cy="16" r="4.600" fill="#e8f6f4"/>'
-        '<circle cx="16" cy="16" r="2" fill="#0b6e75"/></svg>')
+        '<rect x="10" y="5" width="12" height="22" rx="2.8" fill="none" stroke="#e8f6f4" stroke-width="2.2"/>'
+        '<path d="M14.5 23.5h3" stroke="#e8f6f4" stroke-width="1.8" stroke-linecap="round"/>'
+        '<path d="M6 15h20" stroke="#ffb454" stroke-width="2.4" stroke-linecap="round"/></svg>')
 # The same colours and shapes as the web interface (web/static/app.css).
 _DARK = """--bg:#0c1314;--surface:#131c1d;--raised:#182324;--ink:#e2ebe9;--muted:#93a6a4;--line:#243132;--accent:#45bdb8;
 --accent-soft:#15393a;--critical:#ff86a5;--high:#ff9f6b;--medium:#e8bc55;--low:#7cc3f0;--info:#a1b2b0;--ok:#63d399;

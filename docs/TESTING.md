@@ -1,29 +1,31 @@
 # What was tested
 
-Checked on 26 December 2026. This page separates what was **really run** from what was only tested with stand-ins, so you
+Checked on 26 and 27 December 2026. This page separates what was **really run** from what was only tested with stand-ins, so you
 know which parts to trust and which to watch.
 
 ## Clean installs
 
-Each system was a fresh container, with the installer run by a normal user with `sudo`, using the newest release of every
-tool on that day. After the install each one ran `argus doctor`, a full scan of both apps, the console, the web version's start,
-Retire.js, and the unit tests.
+Version 1.0.3 was installed with `bash install.sh` on an empty copy of each system. After it, each one ran the installer again, `argus doctor`,
+a full scan of InsecureBankv2 (APK) and UnCrackable-L1 (IPA), and `argus-web start`, `status` and `stop` with a request to its page.
 
-| System | Python | Install (`--dynamic --both`) | Second run | Unit tests | InsecureBankv2 (APK) | UnCrackable-L1 (IPA) |
-|---|---|---|---|---|---|---|
-| Kali rolling | 3.14 | 4 min 12 s | 4 s, nothing changed | 495 passed | Every phase that applied finished | Same |
-| Parrot Security | 3.13 | 3 min 38 s | 3 s | 487 passed | Same | Same |
-| Ubuntu 22.04 | 3.10 | 3 min 58 s | 7 s | 495 passed | Same | Same |
-| Ubuntu 24.04 | 3.12 | 3 min 50 s | 3 s | 487 passed | Same | Same |
+| System | Python there | Install | Second run | APK and IPA | Web version |
+|---|---|---|---|---|---|
+| Ubuntu 18.04 | None, Argus got its own | 2 min | 4 s | Every phase that applied finished | Answered |
+| Ubuntu 20.04 | None, own | 2 min | 4 s | Same | Same |
+| Ubuntu 22.04 | None, own | 2 min | 3 s | Same | Same |
+| Ubuntu 24.04, as root, with Ubuntu's own `argus` program installed | 3.12, the system's | 2 min | 3 s | Same | Same |
+| Debian 11, without git and with its security packages gone from the server | None, own | 2 min | 4 s | Same | Same |
+| Debian 12 | None, own | 2 min | 3 s | Same | Same |
+| Kali rolling | None, own | 2 min | 3 s | Same | Same |
+| Parrot Security | None, own | 2 min | 3 s | Same | Same |
 
-On all four, the wrong installer refuses to run, `--dry-run` changes nothing, and the built-in checks work with no other
-tool installed. The installer was also run with a package mirror that does not answer: it says so and stops.
+These were containers. 
 
-The last round showed that Ubuntu 22.04's Node.js 12 is too old for Retire.js, RMS and bagbak. The installer now brings a newer
-one for them. That fix was checked on Ubuntu 22.04 and Kali, which is why they ran more unit tests.
+When things go wrong: no internet, a refused question, no sudo, and a disk with less than 1 GB were tried in a terminal. The installer
+said what to do each time and changed nothing it should not.
 
-**Not covered:** these were containers, not virtual machines. The `--docker` and `--advanced` options were run on an Ubuntu
-24.04 machine only.
+**Not covered:** VirtualBox itself, computers with an ARM processor, and Linux Mint or other relatives. `--dynamic`, `--docker` and
+`--advanced` were last run with version 1.0.2.
 
 ## Tools on a real app
 
@@ -61,13 +63,13 @@ The device was Android 9 (x86-64), rooted, in an emulator without hardware accel
 | Missing Python packages | Installed by `argus-web` itself; with no package index it prints the reason and the command |
 
 **Not tested:** device phases and outside services started from the web, updating an outdated tool or Argus itself from the Tools
-page, Firefox and Safari, and the nginx, systemd and SSH tunnel examples in [WEB.md](WEB.md).
+page, Firefox and Safari, and the nginx and SSH tunnel examples in [WEB.md](WEB.md).
 
 ## Only tested with stand-ins
 
 | What | Why |
 |---|---|
-| Updating to a newer Argus with `argus update` | 1.0.2 is the first version that can do it |
+| Updating to a newer Argus with `argus update` | It needs a published release; 1.0.2 is the first version that can do it |
 | VirusTotal, Koodous, Pithus, OSV | No accounts, and the services were not reachable. A local server plays their documented answers |
 | Frida, objection, RMS and bagbak on an iPhone | No jailbroken device |
 | IDA Pro | No license |

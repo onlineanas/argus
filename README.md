@@ -1,9 +1,9 @@
 # Argus: mobile app penetration testing for Android and iOS
 
-[![Tests](https://github.com/onlineanas/argus/actions/workflows/ci.yml/badge.svg)](https://github.com/onlineanas/argus/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/onlineanas/argus?color=0b6e75)](https://github.com/onlineanas/argus/releases) ![Python](https://img.shields.io/badge/python-3.10%2B-0b6e75) ![Platform](https://img.shields.io/badge/platform-Kali%20%7C%20Parrot%20%7C%20Ubuntu%2022.04%2B-0b6e75) [![License](https://img.shields.io/badge/license-MIT-0b6e75)](LICENSE)
+[![Tests](https://github.com/onlineanas/argus/actions/workflows/ci.yml/badge.svg)](https://github.com/onlineanas/argus/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/onlineanas/argus?color=0b6e75)](https://github.com/onlineanas/argus/releases) ![Python](https://img.shields.io/badge/python-3.10%2B-0b6e75) ![Platform](https://img.shields.io/badge/platform-Kali%20%7C%20Parrot%20%7C%20Ubuntu%20%7C%20Debian-0b6e75) [![License](https://img.shields.io/badge/license-MIT-0b6e75)](LICENSE)
 
 **One APK or IPA in, thirty-odd security tools, one report out.** Argus is an open source mobile application security
-scanner for Kali Linux, Parrot OS and Ubuntu. It runs MobSF, JADX, Apktool, Frida, Quark-Engine, TruffleHog and many more
+scanner for Kali Linux, Parrot OS, Ubuntu and Debian. It runs MobSF, JADX, Apktool, Frida, Quark-Engine, TruffleHog and many more
 against one Android or iOS app, adds its own checks, and puts everything into a report you can hand over. Use it from a
 console in the style of Metasploit, from scripts, or in your browser.
 
@@ -13,10 +13,21 @@ console in the style of Metasploit, from scripts, or in your browser.
 ## Quick start
 
 ```bash
+sudo apt update && sudo apt install -y git
 git clone https://github.com/onlineanas/argus.git && cd argus
-./install-kali.sh        # or ./install-ubuntu.sh, or ./install-parrot.sh
-argus
+bash install.sh          # checks your computer, asks, then installs what is missing
 ```
+
+The same command works on Ubuntu 18.04 to 24.04, Debian 11 and 12, Kali and Parrot, also in a virtual machine and without Python.
+Then use Argus in the browser or in the terminal:
+
+```bash
+argus-web start          # shows the address, https://localhost:8765, and your password
+argus-cli                # the console
+```
+
+After a restart, type `argus-web start` again, or `argus-web enable` once to have it start with the computer.
+**New to this?** [Getting started](docs/GETTING_STARTED.md) explains every step, sudo, VirtualBox and what to do when a step fails.
 
 ```
 argus > set TARGET app.apk
@@ -46,12 +57,12 @@ argus > loot
 
 ## In the terminal or in the browser
 
-The installer asks which you want. Both use the same tools, keys and settings.
+Both are installed, and use the same tools, keys and settings.
 
 | | Start it with | For |
 |---|---|---|
-| Command line | `argus` or `argus-cli` | A console, guided scans, scripts |
-| Web version | `argus-web` | Upload an app in the browser, on this or another computer, and watch the scan |
+| Command line | `argus-cli`, or `argus` | A console, guided scans, scripts |
+| Web version | `argus-web start` | Upload an app in the browser, on this or another computer, and watch the scan |
 
 [![An app's page in the web version](docs/screenshots/web-overview.png)](docs/WEB.md)
 
@@ -59,6 +70,7 @@ The installer asks which you want. Both use the same tools, keys and settings.
 
 | Guide | What is in it |
 |---|---|
+| **[Getting started](docs/GETTING_STARTED.md)** | From an empty computer or virtual machine to the first report, for beginners |
 | [Console](docs/CONSOLE.md) | A first scan, every command and option, scripts |
 | [Web version](docs/WEB.md) | Install, start, access from other computers, certificate, MobSF, problems |
 | [Command line](docs/USAGE.md) | Scans without questions, settings, exit codes, API keys, MobSF, updates |
@@ -72,13 +84,16 @@ The installer asks which you want. Both use the same tools, keys and settings.
 
 ## Install
 
-| System | Command | Tested on |
-|---|---|---|
-| Kali Linux (rolling) | `./install-kali.sh` | Python 3.14 |
-| Ubuntu 22.04 and 24.04 | `./install-ubuntu.sh` | Python 3.10 and 3.12 |
-| Parrot Security | `./install-parrot.sh` | Python 3.13 |
+`bash install.sh` checks the system, disk, memory, Python and Java first, says what is missing and why, and asks before it installs
+system packages. When a step fails, it says what to do and tries again. Do not put `sudo` in front; it asks when it needs it.
 
-The first install took 3 to 5 minutes in our tests with `--dynamic`. These options add more:
+| System | Python |
+|---|---|
+| Kali (rolling), Parrot Security | The system's |
+| Ubuntu 22.04 and 24.04, Debian 12 | The system's |
+| Ubuntu 18.04 and 20.04, Debian 11 | Too old there, so Argus gets its own. The system's is not changed |
+
+These options add more:
 
 | Option | Adds |
 |---|---|
@@ -86,9 +101,10 @@ The first install took 3 to 5 minutes in our tests with `--dynamic`. These optio
 | `--docker` | MobSF, ohmyg0sh, AndroBugs, which run in Docker |
 | `--advanced` | Ghidra, Appshark, Mariana Trench, Retire.js (about 1.5 GB) |
 | `--all` | All of the above |
-| `--cli`, `--web`, `--both` | Choose the command line, the web version or both without being asked |
-| `--minimal` | Only Argus. Its built-in checks need nothing else |
+| `--minimal` | Only Argus. Its built-in checks need nothing else. For small virtual machines |
+| `--yes` | Asks nothing |
 | `--dry-run` | Shows what would happen and changes nothing |
+| `--uninstall` | Removes Argus and its tools |
 
 Each tool goes into its own folder under `~/.local/share/argus`, so tools cannot break each other or your system's Python.
 Running the script again is safe. `argus update` installs new releases, and `argus doctor --fix` repairs broken tools.

@@ -26,19 +26,16 @@ from .tools.base import Tool
 from .tools.common import locations
 from .ui import SEVERITY_COLOUR, ask_secret, bad, good, info, mark, paint, say, warn
 
-EYE = r"""
-                 .-=========-.
-             .-='  .-"^"-.   '=-.
-          .-'    /  .---.  \     '-.
-        <       |  ( (@) )  |       >
-          '-.    \  '---'  /     .-'
-             '=-.  '-._.-'   .-='
-                 '-=========-'
-     _    ____   ____ _   _ ____
-    / \  |  _ \ / ___| | | / ___|
-   / _ \ | |_) | |  _| | | \___ \
-  / ___ \|  _ <| |_| | |_| |___) |
- /_/   \_\_| \_\\____|\___/|____/
+BANNER = r"""
+     .---------.
+     |   ===   |      _    ____   ____ _   _ ____
+     | .-----. |     / \  |  _ \ / ___| | | / ___|
+     | | 0 1 | |    / _ \ | |_) | |  _| | | \___ \
+   >>|=|=====|=|>> / ___ \|  _ <| |_| | |_| |___) |
+     | | 1 0 | |  /_/   \_\_| \_\\____|\___/|____/
+     | '-----' |
+     |    o    |   mobile app security testing
+     '---------'
 """
 TIPS = (
     "Run one phase on its own with use secrets, then run",
@@ -802,7 +799,7 @@ class Console(cmd.Cmd):
         """banner: show the start screen."""
         count = {tier: sum(t.tier == tier for t in self.tools) for tier in {t.tier for t in self.tools}}
         ready = sum(t.is_installed() for t in self.tools)
-        say(paint(EYE, "blue"))
+        say(paint(BANNER, "blue"))
         rows = (f"argus v{__version__}",
                 f"{len(self.tools)} phases - {count.get('builtin', 0)} built in - {ready} ready to use",
                 f"{count.get('static', 0)} static - {count.get('dynamic', 0)} on a device - {count.get('network', 0)} online"
