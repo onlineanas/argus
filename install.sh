@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install Argus on Ubuntu, Debian, Kali, Parrot and systems based on them. Run it with: bash install.sh
-# shellcheck disable=SC2317,SC2086  # functions are started by name; plain numbers need no quotes
+# shellcheck disable=SC2317,SC2329,SC2086  # functions are started by name; plain numbers need no quotes
 if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi  # started with "sh install.sh"
 set -uo pipefail
 
