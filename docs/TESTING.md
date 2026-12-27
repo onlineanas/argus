@@ -23,8 +23,8 @@ These were containers. Two real virtual machines (QEMU, without hardware acceler
 
 - **Ubuntu 18.04 with 1 GB of memory:** `--minimal`, a scan, `argus-web enable`, a restart, after which the page answered without anyone signing in,
   then `disable` and `--uninstall`.
-- **Ubuntu 24.04 with 2 GB:** the full install in a terminal with its questions, and the web page opened from the host through a
-  forwarded port, as described for VirtualBox.
+- **Ubuntu 24.04 with 2 GB:** the install in a terminal with its questions, a restart in the middle of it, and the web page opened from
+  the host through a forwarded port, as described for VirtualBox, before and after the restart.
 
 When things go wrong: no internet, a refused question, no sudo, and a disk with less than 1 GB, packages with missing parts and an interrupted installation were tried in a terminal. The installer
 repaired the last two by itself and said what to do for the others.
