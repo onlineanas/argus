@@ -19,9 +19,9 @@ import pytest
 from argus_mobile import appinfo, archive, axml, resources, settings, updates
 from argus_mobile.model import Finding, PhaseResult, RunConfig, Status
 from argus_mobile.tools import registry
-from argus_mobile.web import components, files, launch, tls, worker
+from argus_mobile.web import components, files, launch, mobsf_view, tls, worker
 from argus_mobile.web.auth import Account
-from argus_mobile.web.server import App, create, host_allowed, mobsf_summary
+from argus_mobile.web.server import App, create, host_allowed
 from argus_mobile.web.store import Store, clean_name
 
 PASSWORD = "correct horse battery"
@@ -379,10 +379,56 @@ def test_command_output_is_shown(core):
 
 
 def test_mobsf_summary_survives_odd_reports():
-    assert mobsf_summary({})["urls"] == []
-    out = mobsf_summary({"appsec": {"security_score": 41}, "urls": [{"urls": ["http://a.b", "Data:block:"], "path": "x.java"}, None], "trackers": {"trackers": [{"name": "T"}]},
+    assert mobsf_view.summary({})["urls"] == []
+    out = mobsf_view.summary({"appsec": {"security_score": 41}, "urls": [{"urls": ["http://a.b", "Data:block:"], "path": "x.java"}, None], "trackers": {"trackers": [{"name": "T"}]},
                          "domains": {"a.b": {"bad": "yes", "geolocation": None}}, "permissions": {"P": {"status": "normal"}}})
     assert out["score"] == 41 and out["urls"] == [{"value": "http://a.b", "path": "x.java"}] and out["domains"][0]["bad"]
+
+
+MOBSF = {
+    "package_name": "com.example.app", "appsec": {"security_score": 40, "high": [{"title": "Debuggable"}], "secure": [{"title": "Pinned"}]},
+    "certificate_analysis": {"certificate_findings": [["high", "Signed with a debug key", "Debug certificate"], ["bad"]], "certificate_info": "CN=Debug"},
+    "manifest_analysis": {"manifest_findings": [{"severity": "info", "title": "B"}, {"severity": "high", "title": "A", "description": "why"}]},
+    "code_analysis": {"findings": {"log": {"files": {"a/Main.java": "3,4", "../../meta.json": "1"}, "metadata": {"severity": "warning", "description": "Logs", "cwe": "CWE-532"}}}},
+    "secrets": ['"db_password" : "hunter2hunter2"', '"title_password" : "Password:"'],
+    "urls": [{"urls": ["https://bob:swordfish99@a.example/x", "https://a.example/hunter2hunter2"], "path": "a/Main.java"}],
+    "logs": [{"status": "Decompiling", "exception": "JADX died"}, {"status": "Failed to get app details", "exception": "offline"}],
+}
+
+
+def test_mobsf_report_is_arranged_and_hides_secrets():
+    out = mobsf_view.summary(MOBSF)
+    parts = {s["id"]: s["rows"] for s in out["sections"]}
+    assert [r["title"] for r in parts["manifest"]] == ["A", "B"] and parts["certificate"][0]["text"] == "Signed with a debug key"
+    assert parts["code"][0]["refs"] == "CWE-532" and out["counts"]["high"] == 1 and out["passed"] == ["Pinned"]
+    assert len(out["notes"]) == 1 and "JADX died" in out["notes"][0]  # failed lookups are normal without internet
+    assert "hunter2hunter2" not in json.dumps(out) and "swordfish99" not in json.dumps(out)
+    assert any(s.startswith("db_password: ") for s in out["secrets"])
+    assert "hunter2hunter2" in json.dumps(mobsf_view.summary(MOBSF, show_secrets=True))
+
+
+def test_mobsf_says_when_it_left_out_the_apps_own_code():
+    assert "did not read" in mobsf_view.summary({"package_name": "com.android.bank"})["notes"][0]
+    assert mobsf_view.summary({"package_name": "com.example.bank"})["notes"] == []
+
+
+@pytest.mark.parametrize("key", list(MOBSF) + ["binary_analysis", "macho_analysis", "dylib_analysis", "apkid", "file_analysis", "network_security",
+                                               "android_api", "behaviour", "permission_mapping", "firebase_urls", "sbom", "trackers", "domains"])
+@pytest.mark.parametrize("value", [None, [], {}, "x", 3, [None, 1, "x", [], {}], {"x": None}, {"x": [1]}, {"findings": {"x": {"metadata": 1}}}])
+def test_mobsf_odd_shapes(key, value):
+    json.dumps(mobsf_view.summary({**MOBSF, key: value}))
+
+
+def test_mobsf_tab_links_to_decompiled_files_only(client, apk):
+    scan_id = client.upload(apk).json["id"]
+    folder = client.store.get(scan_id).run_dir / "artifacts"
+    for name, content in (("mobsf/report.json", json.dumps(MOBSF)), ("jadx/out/sources/a/Main.java", "class Main {}")):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(content)
+    view = client.get(f"/api/scans/{scan_id}/mobsf").json
+    places = next(s for s in view["sections"] if s["id"] == "code")["rows"][0]["places"]
+    assert places == [{"path": "a/Main.java", "lines": "3,4", "file": "jadx/out/sources/a/Main.java"}, {"path": "../../meta.json", "lines": "1"}]
+    assert client.get(f"/api/scans/{scan_id}/files?read&path={places[0]['file']}").json["text"] == "class Main {}"
 
 
 # -- files --------------------------------------------------------------------------------------------

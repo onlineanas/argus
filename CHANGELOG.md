@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- MobSF's whole report in the web version: ratings for certificate, network, manifest, code, libraries and more, with links into the decompiled files, possible secrets, and its scan log. No MobSF account or sign-in. Works for earlier scans that included MobSF
+- When a scan had no MobSF, its tab says why and what to do
+- Secrets that MobSF found are shortened on its tab too, also inside addresses, unless the scan shows secrets in full
+- Starting MobSF says when it is downloading and when it is ready, and waits up to five minutes on slow machines
+
 ## 1.0.3 (2026-12-27)
 
 Made for people who start from an empty computer or virtual machine.

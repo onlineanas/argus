@@ -18,7 +18,7 @@ from flask import Flask, Response, abort, jsonify, redirect, request, send_file,
 from .. import __version__, archive, devices, installer, settings
 from ..appinfo import image_type
 from ..tools import registry
-from . import files
+from . import files, mobsf_view
 from .auth import Account
 from .components import Components, mobsf
 from .jobs import Commands, Scans
@@ -308,10 +308,13 @@ def create(core: App) -> Flask:
 
     @app.get("/api/scans/<scan_id>/mobsf")
     def mobsf_results(scan_id: str):
-        path = find(scan_id).run_dir / "artifacts" / "mobsf" / "report.json"
-        if not path.exists():
+        scan = find(scan_id)
+        folder = scan.run_dir / "artifacts"
+        if not (folder / "mobsf" / "report.json").exists():
             abort(404)
-        return jsonify(mobsf_summary(read_json(path)))
+        shown = (scan.meta.get("options") or {}).get("show_secrets") is True
+        view = mobsf_view.summary(read_json(folder / "mobsf" / "report.json"), shown)
+        return jsonify(mobsf_view.link_sources(view, folder))
 
     @app.get("/api/scans/<scan_id>/report.<any(html, md, json, sarif):kind>")
     def report_file(scan_id: str, kind: str):
@@ -459,38 +462,3 @@ def phases_for(platform: str) -> list[dict[str, Any]]:
                     "needs_key": tool.api_key if tool.api_key and not config.api_keys.get(tool.api_key) else "",
                     "chosen": tool.id not in off and (not tool.opt_in or tool.id in on)})
     return out
-
-
-def mobsf_summary(report: dict[str, Any]) -> dict[str, Any]:
-    """The parts of MobSF's report that the other tools have no equivalent for. Secrets are left out here;
-    they are in the findings, where they are redacted."""
-
-    def rows(value: Any) -> list:
-        return value if isinstance(value, list) else []
-
-    def flat(items: list, key: str) -> list[dict[str, str]]:
-        found: dict[str, str] = {}
-        for item in items:
-            if isinstance(item, dict):
-                for value in rows(item.get(key)):
-                    found.setdefault(str(value), str(item.get("path", "")))
-        return [{"value": v, "path": p} for v, p in sorted(found.items())][:2000]
-
-    appsec = report.get("appsec") if isinstance(report.get("appsec"), dict) else {}
-    trackers = report.get("trackers") if isinstance(report.get("trackers"), dict) else {}
-    domains = report.get("domains") if isinstance(report.get("domains"), dict) else {}
-    permissions = report.get("permissions") if isinstance(report.get("permissions"), dict) else {}
-    return {
-        "score": appsec.get("security_score"), "version": str(report.get("version", "")),
-        # In iOS programs MobSF also takes names from the code, such as "Data:block:", for addresses.
-        "urls": [u for u in flat(rows(report.get("urls")), "urls") if "://" in u["value"]], "emails": flat(rows(report.get("emails")), "emails"),
-        "trackers": [{"name": str(t.get("name", "")), "categories": str(t.get("categories", ""))}
-                     for t in rows(trackers.get("trackers")) if isinstance(t, dict)],
-        "tracker_database": trackers.get("total_trackers"),
-        "domains": [{"name": str(name), "ip": str((d.get("geolocation") or {}).get("ip", "")),
-                     "country": str((d.get("geolocation") or {}).get("country_long", "")), "bad": d.get("bad") == "yes"}
-                    for name, d in sorted(domains.items()) if isinstance(d, dict)][:2000],
-        "permissions": {str(k): {"status": str(v.get("status", "")), "info": str(v.get("info", "")),
-                                 "description": str(v.get("description") or v.get("reason") or "")}
-                        for k, v in permissions.items() if isinstance(v, dict)},
-    }

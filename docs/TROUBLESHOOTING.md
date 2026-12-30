@@ -44,6 +44,7 @@ One broken tool never stops a scan. Its phase is skipped or marked as failed, th
 | You see | Do this |
 |---|---|
 | `no MobSF server answers` | `argus mobsf start` |
+| MobSF asks for a user name and password | Not needed: the results are in the app's MobSF tab in the web version, and in the report |
 | `Cannot connect to the Docker daemon` | `sudo systemctl start docker` |
 | `permission denied` with `docker.sock` | `sudo usermod -aG docker $USER`, then log out and in |
 | `no API key configured for mobsf` | `argus mobsf start` saves one. For your own server, set `ARGUS_MOBSF_API_KEY` |

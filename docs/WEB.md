@@ -92,7 +92,7 @@ Several scans wait for each other. `--jobs 2` runs two at a time, if the compute
 | **Permissions**, **Components** | What the app may do, and which parts other apps can start |
 | **Manifest** or **Info.plist** | The decoded file, with the app's network rules, texts or entitlements below it |
 | **Files** | The decompiled source and unpacked files, with a search through names and contents |
-| **MobSF** | MobSF's score, trackers, domains and addresses |
+| **MobSF** | MobSF's own report: score, its ratings for certificate, network, manifest, code and libraries, possible secrets, trackers, domains and addresses. If MobSF did not run, the reason and what to do |
 | **Phases** | What ran, how long it took, which version, and why something did not |
 | **Reports** | HTML, Markdown, JSON and SARIF, and the tools' raw output as a zip |
 | **Tools** | Installed and latest version of every tool, with buttons to install, update, and start MobSF |
@@ -108,7 +108,14 @@ Several scans wait for each other. `--jobs 2` runs two at a time, if the compute
 ## MobSF
 
 Under **Tools**, select **Start MobSF**. Argus downloads it the first time (about 800 MB), starts it in Docker, creates its key and
-connects to it. Later scans include it, its findings appear with the others, and the app's page gets a MobSF tab.
+connects to it. Wait until the page says **Ready for scans**. From then on every scan includes MobSF, its findings appear with the
+others, and its whole report is in the app's **MobSF** tab. Apps you scanned earlier need **Scan again**.
+
+**You need no MobSF account and never sign in to it.** Argus talks to MobSF with the key it created. The sign-in page appears only if
+you open MobSF's own address, which you do not need. The results stay in Argus after MobSF is stopped.
+
+MobSF leaves out code it takes for a system library, such as packages that start with `com.android.`. The tab says so when that
+happens to the app itself.
 
 This needs Docker, which `./install-….sh --docker` installs, and a user who may use it: `sudo usermod -aG docker $USER`, then sign
 out and in. The private server has no internet access, so it cannot tell anyone which app you test.

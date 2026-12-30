@@ -13,7 +13,7 @@ from .ui import say
 
 IMAGE = "opensecurity/mobile-security-framework-mobsf:latest"
 CONTAINER = "argus-mobsf"
-START_LIMIT = 120
+START_LIMIT = 300  # small virtual machines need minutes
 
 
 class ServerError(Exception):
@@ -66,12 +66,14 @@ def start(port: int = 8000, online: bool = False) -> None:
     # app is being tested, so unless asked otherwise the container can resolve no host names.
     private = [] if online else ["--dns", "127.0.0.1", "-e", "HTTP_PROXY=", "-e", "HTTPS_PROXY=", "-e", "http_proxy=",
                                  "-e", "https_proxy=", "-e", "MOBSF_DOMAIN_MALWARE_SCAN=0"]
+    if not _docker("images", "-q", IMAGE).strip():
+        say("Downloading MobSF, about 800 MB. This happens only once and can take several minutes …")
     # The key travels in the environment, where other users cannot read it from the process list.
     _docker("run", "-d", "--name", CONTAINER, "-p", f"127.0.0.1:{port}:8000", "-e", "MOBSF_API_KEY", *private, IMAGE,
             env={"MOBSF_API_KEY": key}, limit=1800)
     installer.record("mobsf", image_version())
     settings.save({**saved, "mobsf_url": url, "api_keys": {**(saved.get("api_keys") or {}), "mobsf": key}})
-    say(f"Starting MobSF at {url} …")
+    say(f"Starting MobSF at {url}. This usually takes under a minute, longer on a small machine …")
     end = time.monotonic() + START_LIMIT
     while time.monotonic() < end:
         try:

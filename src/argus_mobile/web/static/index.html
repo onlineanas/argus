@@ -56,7 +56,7 @@
         <dt>Findings</dt><dd>Everything the tools reported, worst first. Filter by severity, tool or text, and open a finding for the evidence, the place in the app and the fix.</dd>
         <dt>Extracted data</dt><dd>Passwords, keys, tokens and similar values found in the app, grouped by kind.</dd>
         <dt>Permissions and Components</dt><dd>What the app may do, and which of its parts other apps can start. "Exported" without a permission deserves a look.</dd>
-        <dt>MobSF</dt><dd>MobSF's score, trackers, addresses and domains. Its findings are in the common list too.</dd>
+        <dt>MobSF</dt><dd>MobSF's own report: score, ratings for each part of the app, possible secrets, trackers and addresses. Its findings are in the common list too.</dd>
         <dt>Phases</dt><dd>What ran, for how long, and why anything did not.</dd>
       </dl>
       <p>Findings are leads for a person to confirm, not proof. A clean report does not mean a safe app.</p>
@@ -64,6 +64,7 @@
     <section id="help-mobsf">
       <h2>MobSF</h2>
       <p>MobSF runs in Docker next to Argus. Under <a href="#/tools">Tools</a>, select <b>Start MobSF</b>. The first time, this downloads about 800 MB. Argus creates the key and connects by itself, and scans include MobSF from then on. This private MobSF has no internet access.</p>
+      <p><b>You need no MobSF account and never sign in to it.</b> Argus sends the app to MobSF during a scan and shows the results in the app's MobSF tab. The sign-in page appears only if you open MobSF's own address. Apps scanned before MobSF was running need <b>Scan again</b>.</p>
       <p>If you already run a MobSF server, enter its address and API key under <a href="#/settings">Settings</a> instead.</p>
     </section>
     <section id="help-device">

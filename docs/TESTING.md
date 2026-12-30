@@ -65,6 +65,7 @@ The device was Android 9 (x86-64), rooted, in an emulator without hardware accel
 | Every page | Chrome, in light and dark, and at the width of a phone |
 | Extracted data | InsecureBankv2, and a small app made for this with planted keys, a password, a PIN, emails and a phone number |
 | MobSF started from the Tools page | Docker on one machine |
+| MobSF tab with the whole report, 30 December 2026 | InsecureBankv2, AndroGoat, UnCrackable-L2 and UnCrackable-L1.ipa with MobSF 4.7.2, in Chrome; also with MobSF stopped, and while it starts |
 | Missing Python packages | Installed by `argus-web` itself; with no package index it prints the reason and the command |
 
 **Not tested:** device phases and outside services started from the web, updating an outdated tool or Argus itself from the Tools

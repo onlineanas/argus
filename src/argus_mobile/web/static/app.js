@@ -10,6 +10,7 @@ const STATUS = {
 const PHASE = {
   SUCCESS: ["Finished", "ok"], FAILED: ["Failed", "bad"], TIMEOUT: ["Out of time", "warn"], SKIPPED: ["Skipped", ""], DISABLED: ["Off", ""],
 };
+const MOBSF = { high: ["High", "high"], warning: ["Warning", "medium"], hotspot: ["To check", "low"], info: ["Info", ""], secure: ["Secure", "ok"] };
 const TIERS = [
   ["builtin", "Built-in checks", "Need nothing installed"], ["static", "Static tools", "Read the app without running it"],
   ["mobsf", "MobSF", "Broad static analysis"], ["network", "Outside services", "Reputation and known vulnerabilities"],
@@ -308,13 +309,13 @@ async function scanPage(id, wanted, alive) {
     const items = [["overview", "Overview"], has && ["findings", "Findings", results.findings.length], has && ["data", "Extracted data", extracted(results).total],
       ["permissions", "Permissions", (info.permissions || []).length], info.platform === "android" && ["components", "Components", parts],
       ["manifest", info.platform === "ios" ? "Info.plist" : "Manifest"], has && ["files", "Files"],
-      results.phases.some((p) => p.id === "mobsf" && p.status === "SUCCESS") && ["mobsf", "MobSF"],
+      results.phases.some((p) => p.id === "mobsf") && ["mobsf", "MobSF"],
       has && ["phases", "Phases", results.phases.length], results.complete && ["reports", "Reports"]].filter(Boolean);
     if (!items.some(([k]) => k === tab)) tab = "overview";
     part("tabs", [items, tab], () => {
       tabs.replaceChildren(...items.map(([key, text, n]) => h("button", { role: "tab", "aria-selected": String(tab === key), onclick: () => go(key) }, text, n !== undefined && h("span", { class: "n" }, String(n)))));
     });
-    const shows = { overview: [info, results.facts, scan.same_file], findings: results.findings, data: [results.extracted, results.categories], phases: [results.phases, results.progress] }[tab] || tab;
+    const shows = { overview: [info, results.facts, scan.same_file], findings: results.findings, data: [results.extracted, results.categories], phases: [results.phases, results.progress], mobsf: results.phases.find((p) => p.id === "mobsf") }[tab] || tab;
     part("body", [tab, shows], () => {
       const field = document.activeElement?.id, caret = document.activeElement?.selectionStart;
       body.replaceChildren(TABS[tab]({ ...context, scan, results }));
@@ -529,17 +530,37 @@ const TABS = {
 
   files({ url, scan, state }) { return fileViewer(url, state.file, scan.platform === "ios" ? "unpacked holds the app's own files, ipsw the class list of its program." : "jadx holds the decompiled Java source, apktool the resources and smali code."); },
 
-  mobsf({ url }) {
+  mobsf({ url, results, state, go }) {
+    const phase = results.phases.find((p) => p.id === "mobsf");
+    if (phase.status !== "SUCCESS") return panel("MobSF", pill(...PHASE[phase.status]), empty("This scan has no MobSF results", phase.reason || "",
+      h("p", { class: "muted" }, "Start MobSF under Tools, wait until it says “Ready for scans”, then select Scan again here. You need no MobSF account and never have to sign in to it."),
+      h("a", { class: "btn", href: "#/tools" }, "Go to Tools")));
     const box = h("div", { class: "stack" }, h("p", { class: "muted" }, "Loading"));
     api(`${url}/mobsf`).then((m) => {
       const score = Number(m.score), grade = !m.score && m.score !== 0 ? "" : score >= 70 ? "ok" : score >= 40 ? "warn" : "bad";
-      const list = (title, items, row) => items.length ? panel(title, h("span", { class: "muted small" }, String(items.length)), h("div", { class: "scroll tall" }, h("table", null, h("tbody", null, items.map(row))))) : panel(title, null, empty("None found"));
-      box.replaceChildren(h("div", { class: "two" },
-        panel("Security score", h("span", { class: "muted small" }, `MobSF ${m.version.replace(/^v/, "")}`), h("div", { class: "in meter" }, h("b", null, m.score ?? "–"), h("div", null, grade && pill({ ok: "Good", warn: "Fair", bad: "Poor" }[grade], grade), h("div", { class: "muted small" }, "Out of 100, by MobSF's own rules. Its findings are in the Findings tab.")))),
-        list("Trackers", m.trackers, (t) => h("tr", null, h("td", null, t.name), h("td", { class: "muted" }, t.categories)))),
+      const list = (title, items, row) => items.length ? panel(title, h("span", { class: "muted small" }, String(items.length)), h("div", { class: "scroll tall" }, h("table", null, h("tbody", null, items.map(row))))) : null;
+      const fold = (title, count, body) => h("details", { class: "panel fold" }, h("summary", null, h("h2", null, title), count !== null && h("span", { class: "muted small" }, String(count))), body);
+      const place = (p) => h("li", { class: "mono" }, p.file ? h("button", { class: "link", type: "button", onclick: () => { state.file.view = [p.file, parseInt(p.lines, 10) || undefined]; go("files"); } }, p.path) : p.path, p.lines && h("span", { class: "muted" }, `, line ${p.lines.split(",").slice(0, 12).join(", ")}`));
+      const item = (r) => h("details", { class: "finding" }, h("summary", null, h("span", null, pill(...MOBSF[r.level])), h("span", { class: "title" }, r.title, (r.places.length > 0 || r.text) && h("span", { class: "place" }, r.places.map((p) => p.path).join(", ") || r.text))),
+        h("div", { class: "more" }, r.text && h("p", { class: "lines" }, r.text), r.places.length > 0 && h("ul", { class: "said" }, r.places.map(place)), r.refs && h("p", { class: "muted small" }, r.refs), !r.text && !r.places.length && !r.refs && h("p", { class: "muted small" }, "MobSF gives no further details.")));
+      const part = (s) => { const el = fold(s.title, s.total, h("div", null, s.rows.map(item))); el.open = s.rows.some((r) => ["high", "warning"].includes(r.level)); return el; };
+      box.replaceChildren(...[
+        ...m.notes.map((n) => h("p", { class: "notice warn" }, n)),
+        h("div", { class: "two" },
+          panel("Security score", h("span", { class: "muted small" }, `MobSF ${m.version.replace(/^v/, "")}`), h("div", { class: "in meter" }, h("b", null, m.score ?? "–"), h("div", null, grade && pill({ ok: "Good", warn: "Fair", bad: "Poor" }[grade], grade), h("div", { class: "muted small" }, "Out of 100, by MobSF's own rules")))),
+          panel("MobSF's ratings", null, h("div", { class: "in row" }, Object.entries(MOBSF).map(([level, [name, kind]]) => pill(`${name} ${m.counts[level]}`, m.counts[level] ? kind : ""))),
+            m.passed.length > 0 && h("ul", { class: "in passed small" }, m.passed.map((t) => h("li", null, t))))),
+        h("p", { class: "muted small" }, "This is MobSF's own report, with MobSF's ratings. The Findings tab joins its results with those of the other tools."),
+        ...m.sections.map(part),
+        list("Possible secrets", m.secrets, (s) => h("tr", null, h("td", { class: "mono" }, s))),
+        m.trackers.length ? list("Trackers", m.trackers, (t) => h("tr", null, h("td", null, t.name), h("td", { class: "muted" }, t.categories))) : null,
         list("Domains", m.domains, (d) => h("tr", null, h("td", { class: "mono" }, d.name), h("td", { class: "muted" }, [d.ip, d.country].filter(Boolean).join(", ")), h("td", { class: "tight" }, d.bad && pill("Known malicious", "bad")))),
         list("Addresses", m.urls, (u) => h("tr", null, h("td", { class: "mono" }, u.value), h("td", { class: "muted small" }, u.path))),
-        list("Email addresses", m.emails, (u) => h("tr", null, h("td", { class: "mono" }, u.value), h("td", { class: "muted small" }, u.path))));
+        list("Email addresses", m.emails, (u) => h("tr", null, h("td", { class: "mono" }, u.value), h("td", { class: "muted small" }, u.path))),
+        ...[["Linked libraries", m.libraries], ["Packages in the app", m.packages]].map(([title, names]) => names.length ? fold(title, names.length, h("div", { class: "in chips" }, names.map((n) => h("code", null, n)))) : null),
+        m.certificate && fold("Certificate details", null, h("div", { class: "in" }, h("pre", { class: "log" }, m.certificate))),
+        m.log.length ? fold("MobSF's scan log", m.log.length, h("div", { class: "in" }, h("pre", { class: "log" }, m.log.map((e) => `${e.time}  ${e.text}`).join("\n")))) : null,
+      ].filter(Boolean));
     }).catch((error) => box.replaceChildren(panel("MobSF", null, empty("MobSF's report cannot be read", error.message))));
     return box;
   },
@@ -707,7 +728,7 @@ async function toolsPage(_id, _tab, alive) {
     const c = data.command;
     if (c && (c.running || !command.dataset.closed)) {
       const log = h("pre", { class: "log" }, c.output || "Working");
-      command.replaceChildren(panel(c.title, h("div", { class: "row" }, c.running ? pill("Running", "live") : pill(c.ok ? "Finished" : "Failed", c.ok ? "ok" : "bad"), !c.running && h("button", { class: "btn tiny", onclick: () => { command.dataset.closed = "1"; command.replaceChildren(); } }, "Close")), h("div", { class: "in" }, log)));
+      command.replaceChildren(panel(c.title, h("div", { class: "row" }, c.running ? pill("In progress", "live") : pill(c.ok ? "Finished" : "Failed", c.ok ? "ok" : "bad"), !c.running && h("button", { class: "btn tiny", onclick: () => { command.dataset.closed = "1"; command.replaceChildren(); } }, "Close")), h("div", { class: "in" }, log)));
       if (c.running) delete command.dataset.closed;
       log.scrollTop = log.scrollHeight;
     }
@@ -729,8 +750,9 @@ async function toolsPage(_id, _tab, alive) {
     const key = JSON.stringify([mobsf.ready, mobsf.ours, mobsf.reason, data.command?.running]);
     if (!alive() || key === lastServer) return;
     lastServer = key;
-    server.replaceChildren(panel("MobSF server", pill(mobsf.ready ? "Ready for scans" : "Not running", mobsf.ready ? "ok" : ""), h("div", { class: "in row apart" },
-      h("div", null, h("div", null, mobsf.ready ? ["Scans include MobSF at ", h("code", null, mobsf.url)] : mobsf.docker ? "Start it once, and scans include MobSF from then on. The first start downloads about 800 MB." : "MobSF runs in Docker, which is not usable here. Install Docker on the server, or connect your own MobSF under Settings."), !mobsf.ready && mobsf.reason && h("div", { class: "muted small" }, mobsf.reason)),
+    const starting = !mobsf.ready && data.command?.running && data.command.title === "Starting MobSF";
+    server.replaceChildren(panel("MobSF server", starting ? pill("Starting", "live") : pill(mobsf.ready ? "Ready for scans" : "Not running", mobsf.ready ? "ok" : ""), h("div", { class: "in row apart" },
+      h("div", null, h("div", null, mobsf.ready ? "Every new scan includes MobSF. Its results are in the MobSF tab of the app; you never have to sign in to MobSF." : starting ? "Wait until this says “Ready for scans”. Then start or repeat a scan." : mobsf.docker ? "Start it once, and scans include MobSF from then on. The first start downloads about 800 MB." : "MobSF runs in Docker, which is not usable here. Install Docker on the server, or connect your own MobSF under Settings."), !mobsf.ready && !starting && mobsf.reason && h("div", { class: "muted small" }, mobsf.reason)),
       mobsf.docker && h("button", { class: `btn${mobsf.ours ? "" : " primary"}`, disabled: data.command?.running, onclick: run(`/api/mobsf/${mobsf.ours ? "stop" : "start"}`) }, mobsf.ours ? "Stop MobSF" : "Start MobSF"))));
   }
   async function load() {

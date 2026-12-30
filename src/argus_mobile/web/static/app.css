@@ -178,6 +178,9 @@ progress::-moz-progress-bar { background: var(--accent); }
 .finding .more { display: grid; gap: 11px; padding: 2px 18px 18px 108px; }
 .finding dt { color: var(--muted); font-size: 13px; }
 .finding pre, pre.log { padding: 10px 12px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+.finding .lines { white-space: pre-line; }
+.link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
+.passed { margin: 0; padding-left: 36px !important; border-top: 1px solid var(--line); }
 .empty { padding: 36px 20px; text-align: center; color: var(--muted); display: grid; gap: 6px; justify-items: center; }
 .meter { display: flex; align-items: center; gap: 22px; }
 .meter b { font-size: 38px; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -272,6 +275,6 @@ dialog .row { justify-content: flex-end; }
 .first .pill { justify-self: start; }
 .said { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .fold > summary { padding: 13px 18px; cursor: pointer; }
-.fold > summary h2 { display: inline; }
+.fold > summary h2 { display: inline; margin-right: 9px; }
 .fold[open] > summary { border-bottom: 1px solid var(--line); }
 .protect b { font-weight: 550; }
