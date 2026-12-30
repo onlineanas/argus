@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.4 (2026-12-30)
 
 - MobSF's whole report in the web version: ratings for certificate, network, manifest, code, libraries and more, with links into the decompiled files, possible secrets, and its scan log. No MobSF account or sign-in. Works for earlier scans that included MobSF
 - When a scan had no MobSF, its tab says why and what to do
